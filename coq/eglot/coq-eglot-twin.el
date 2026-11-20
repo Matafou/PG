@@ -795,14 +795,31 @@ sentence after the last change."
                 coq-eglot-twin--sentences-dirty-end nil)))
       (cdr coq-eglot-twin--sentences))))
 
-(defun coq-eglot-twin--align (&optional buffer)
-  "Vector of the pairs of sentences of BUFFER and its twin.
-The pairs (I . J) of the indices of the paired sentences, I in BUFFER,
-J in its twin.  BUFFER defaults to the current one.  Kept in the
-alignment of their `coq-eglot-twin--twins', (TICK-THIS TICK-OTHER
-PAIRS-THIS PAIRS-OTHER), computed again when one of them changed: the
-ticks are their `buffer-chars-modified-tick', PAIRS-THIS the pairs seen
-from THIS, PAIRS-OTHER from OTHER."
+(defun coq-eglot-twin--cuts (twins this-sentences other-sentences)
+  "The anchors of TWINS as cuts of the alignment of their sentences.
+A list of (I . J): the anchor follows the first I of THIS-SENTENCES, in
+the `this' twin, and the first J of OTHER-SENTENCES.  An anchor inside
+a sentence after an edit stands at the end of the sentence before.
+See `pg-lcs-common-subsequence'."
+  (mapcar (lambda (anchor)
+            (cons (coq-eglot-twin--sentences-before
+                   this-sentences (coq-eglot-twin--anchor-this-position anchor))
+                  (coq-eglot-twin--sentences-before
+                   other-sentences
+                   (coq-eglot-twin--anchor-other-position anchor))))
+          (coq-eglot-twin--twins-anchors twins)))
+
+(defun coq-eglot-twin--alignment (&optional buffer)
+  "The alignment of BUFFER and its twin, seen from BUFFER.
+A cons (PAIRS . SEGMENTS).  PAIRS is the vector of the pairs (I . J) of
+the indices of the paired sentences, I in BUFFER, J in its twin.
+SEGMENTS is the vector of the diverging zones between the pairs and the
+anchors, see `pg-lcs-segments'.  BUFFER defaults to the current one.
+Kept in the alignment of their `coq-eglot-twin--twins', (TICK-THIS
+TICK-OTHER FROM-THIS FROM-OTHER), computed again when one of them
+changed or when their anchors changed: the ticks are their
+`buffer-chars-modified-tick', FROM-THIS the alignment seen from THIS,
+FROM-OTHER from OTHER."
   (let* ((buffer (or buffer (current-buffer)))
          (twins (buffer-local-value 'coq-eglot-twin--twins buffer))
          (this (coq-eglot-twin--twins-this twins))
@@ -811,21 +828,34 @@ from THIS, PAIRS-OTHER from OTHER."
                       (buffer-chars-modified-tick other)))
          (alignment (coq-eglot-twin--twins-alignment twins)))
     (unless (equal ticks (take 2 alignment))
-      (let ((pairs (vconcat
-                    (pg-lcs-common-subsequence
-                     (cl-map 'vector #'coq-eglot-twin--sentence-text
-                             (coq-eglot-twin--sentences this))
-                     (cl-map 'vector #'coq-eglot-twin--sentence-text
-                             (coq-eglot-twin--sentences other))
-                     coq-eglot-twin-max-differences))))
+      (let* ((this-sentences (coq-eglot-twin--sentences this))
+             (other-sentences (coq-eglot-twin--sentences other))
+             (cuts (coq-eglot-twin--cuts twins this-sentences other-sentences))
+             (pairs (vconcat
+                     (pg-lcs-common-subsequence
+                      (cl-map 'vector #'coq-eglot-twin--sentence-text
+                              this-sentences)
+                      (cl-map 'vector #'coq-eglot-twin--sentence-text
+                              other-sentences)
+                      coq-eglot-twin-max-differences cuts)))
+             (segments (vconcat
+                        (pg-lcs-segments pairs (length this-sentences)
+                                         (length other-sentences) cuts)))
+             (swap (lambda (cell) (cons (cdr cell) (car cell)))))
         (setq alignment
               (append ticks
-                      (list pairs
-                            (cl-map 'vector (lambda (pair)
-                                              (cons (cdr pair) (car pair)))
-                                    pairs))))
+                      (list (cons pairs segments)
+                            (cons (cl-map 'vector swap pairs)
+                                  (cl-map 'vector swap segments)))))
         (setf (coq-eglot-twin--twins-alignment twins) alignment)))
     (nth (if (eq buffer this) 2 3) alignment)))
+
+(defun coq-eglot-twin--align (&optional buffer)
+  "Vector of the pairs of sentences of BUFFER and its twin.
+The pairs (I . J) of the indices of the paired sentences, I in BUFFER,
+J in its twin.  BUFFER defaults to the current one.  No pair crosses an
+anchor, see `coq-eglot-twin-add-anchor'.  See `coq-eglot-twin--alignment'."
+  (car (coq-eglot-twin--alignment buffer)))
 
 (defun coq-eglot-twin--last-sentence (sentences pos)
   "Index of the last of SENTENCES starting before POS, or -1."
@@ -848,46 +878,61 @@ from THIS, PAIRS-OTHER from OTHER."
           (setq high middle))))
     low))
 
+(defun coq-eglot-twin--segment (segments i)
+  "The one of SEGMENTS containing the sentence of index I, see
+`coq-eglot-twin--alignment'."
+  (let ((low 0) (high (length segments)))
+    ;; the first one ending after I: the segments before it end at or
+    ;; before its start
+    (while (< low high)
+      (let ((middle (/ (+ low high) 2)))
+        (if (<= (cdar (aref segments middle)) i)
+            (setq low (1+ middle))
+          (setq high middle))))
+    (aref segments low)))
+
 (defun coq-eglot-twin-position (pos &optional buffer)
   "Position in the twin of BUFFER corresponding to POS in BUFFER.
 BUFFER defaults to the current one.  In a sentence paired with one of
 the twin, the same offset in it, at most its end; at its end or after
 it, the end of the twin sentence.  At the end of a diverging zone or
 after it, the end of the twin zone: both have checked their version of
-the zone.  Inside a diverging zone, or after one whose twin zone is
-empty, the end of the last paired sentence before it, the beginning of
-the twin if none."
+the zone.  Inside a diverging zone, the end of the twin sentence before
+the twin zone, the beginning of the twin if none.  An anchor splits the
+zones, see `coq-eglot-twin-add-anchor': its two positions correspond."
   (with-current-buffer (or buffer (current-buffer))
     (let* ((sentences (coq-eglot-twin--sentences))
            (twin-sentences (coq-eglot-twin--sentences coq-eglot--twin))
-           (pairs (coq-eglot-twin--align))
+           (alignment (coq-eglot-twin--alignment))
+           (pairs (car alignment))
            (i (coq-eglot-twin--last-sentence sentences pos))
            (k (coq-eglot-twin--pairs-before pairs i))
            (pair (and (> k 0) (aref pairs (1- k))))
-           ;; the next pair, after the end of the buffers if none
-           (next (if (< k (length pairs)) (aref pairs k)
-                   (cons (length sentences) (length twin-sentences))))
-           ;; the last sentence of the twin zone, if any
-           (last-twin (1- (cdr next)))
            (this (and (>= i 0) (aref sentences i))))
-      (cond
-       ;; in or after a paired sentence
-       ((and pair (= (car pair) i))
-        (let ((twin (aref twin-sentences (cdr pair))))
-          (if (< pos (coq-eglot-twin--sentence-end this))
-              (min (+ (coq-eglot-twin--sentence-start twin)
-                      (- pos (coq-eglot-twin--sentence-start this)))
-                   (coq-eglot-twin--sentence-end twin))
-            (coq-eglot-twin--sentence-end twin))))
-       ;; at the end of a diverging zone, the twin zone not empty
-       ((and this
-             (= (1+ i) (car next))
-             (>= pos (coq-eglot-twin--sentence-end this))
-             (> last-twin (if pair (cdr pair) -1)))
-        (coq-eglot-twin--sentence-end (aref twin-sentences last-twin)))
-       (pair
-        (coq-eglot-twin--sentence-end (aref twin-sentences (cdr pair))))
-       (t (with-current-buffer coq-eglot--twin (point-min)))))))
+      (cl-flet ((twin-end (j)
+                  ;; after the first J sentences of the twin
+                  (if (> j 0)
+                      (coq-eglot-twin--sentence-end (aref twin-sentences (1- j)))
+                    (with-current-buffer coq-eglot--twin (point-min)))))
+        (cond
+         ;; before the first sentence
+         ((null this) (twin-end 0))
+         ;; in or after a paired sentence
+         ((= (car pair) i)
+          (let ((twin (aref twin-sentences (cdr pair))))
+            (if (< pos (coq-eglot-twin--sentence-end this))
+                (min (+ (coq-eglot-twin--sentence-start twin)
+                        (- pos (coq-eglot-twin--sentence-start this)))
+                     (coq-eglot-twin--sentence-end twin))
+              (coq-eglot-twin--sentence-end twin))))
+         ;; in a diverging zone
+         (t
+          (pcase-let ((`((,_ . ,end) . (,twin-start . ,twin-end))
+                       (coq-eglot-twin--segment (cdr alignment) i)))
+            (twin-end (if (and (= (1+ i) end)
+                               (>= pos (coq-eglot-twin--sentence-end this)))
+                          twin-end
+                        twin-start)))))))))
 
 (defun coq-eglot-twin--zones (&optional buffer)
   "The diverging zones of BUFFER and of its twin.
@@ -895,9 +940,10 @@ A list of (THIS . TWIN), the indices of the sentences of the zone in
 BUFFER and in its twin, each (FIRST . END), END excluded, or nil if the
 zone is empty on this side.  BUFFER defaults to the current one."
   (with-current-buffer (or buffer (current-buffer))
-    (pg-lcs-gaps (coq-eglot-twin--align)
-                 (length (coq-eglot-twin--sentences))
-                 (length (coq-eglot-twin--sentences coq-eglot--twin)))))
+    (mapcar (lambda (segment)
+              (cl-flet ((side (range) (and (< (car range) (cdr range)) range)))
+                (cons (side (car segment)) (side (cdr segment)))))
+            (cdr (coq-eglot-twin--alignment)))))
 
 ;;; Highlighting of the diverging zones
 

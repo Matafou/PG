@@ -16,13 +16,44 @@
 ;;; Code:
 
 (require 'seq)
+(require 'cl-lib)
 
-(defun pg-lcs-common-subsequence (a b &optional max-differences)
+(defun pg-lcs--cuts (cuts n m)
+  "CUTS made valid for two sequences of lengths N and M.
+Each cut (I . J) is kept within 0..N and 0..M, and not before the
+previous one on either side."
+  (let ((i 0) (j 0))
+    (mapcar (lambda (cut)
+              (setq i (max i (min (car cut) n))
+                    j (max j (min (cdr cut) m)))
+              (cons i j))
+            cuts)))
+
+(defun pg-lcs-common-subsequence (a b &optional max-differences cuts)
   "Pairs (I . J) of a longest common subsequence of vectors A and B.
 In increasing order: A[I] and B[J] are `equal'.  The common beginning
 and end are paired first, the middle part with the algorithm of Myers.
 If the middle parts differ by more than MAX-DIFFERENCES elements, they
-are not paired; nil means no limit."
+are not paired; nil means no limit.
+
+CUTS, a list of (I . J) in increasing order, constrains the
+subsequence: a cut (I . J) splits A before A[I] and B before B[J], and
+no pair crosses it.  The intervals between cuts are paired
+independently, MAX-DIFFERENCES applying to each one."
+  (if (null cuts)
+      (pg-lcs--common-subsequence a b max-differences)
+    (let ((n (length a)) (m (length b)) (i 0) (j 0) (pairs nil))
+      (dolist (cut (append (pg-lcs--cuts cuts n m) (list (cons n m))))
+        (dolist (pair (pg-lcs--common-subsequence
+                       (substring a i (car cut)) (substring b j (cdr cut))
+                       max-differences))
+          (push (cons (+ i (car pair)) (+ j (cdr pair))) pairs))
+        (setq i (car cut) j (cdr cut)))
+      (nreverse pairs))))
+
+(defun pg-lcs--common-subsequence (a b max-differences)
+  "Pairs of a longest common subsequence of A and B, without cuts.
+See `pg-lcs-common-subsequence' for MAX-DIFFERENCES."
   (let* ((n (length a)) (m (length b))
          (prefix 0) (suffix 0) (pairs nil))
     (while (and (< prefix n) (< prefix m)
@@ -94,20 +125,44 @@ differences.  Nil if D exceeds MAX-DIFFERENCES, if non-nil."
             (setq d (1- d))))
         pairs))))
 
-(defun pg-lcs-gaps (pairs n m)
+(defun pg-lcs-segments (pairs n m &optional cuts)
+  "The runs of two sequences of lengths N and M between PAIRS and CUTS.
+PAIRS, a list or a vector, are the pairs (I . J) of the indices of
+their paired elements, in increasing order.  CUTS, a list of (I . J) in
+increasing order, split the runs: see `pg-lcs-common-subsequence', no
+pair crosses them.  A list of ((I0 . I1) . (J0 . J1)), the indices of
+the elements of the run in each sequence, end excluded.  A run may be
+empty on one side, I0 = I1 or J0 = J1, not on both: its bounds still
+tell where it is."
+  (let ((runs nil) (i 0) (j 0)
+        (cuts (pg-lcs--cuts cuts n m)))
+    (cl-flet ((run-to (end-i end-j)
+                (when (or (< i end-i) (< j end-j))
+                  (push (cons (cons i end-i) (cons j end-j)) runs))))
+      (seq-doseq (pair pairs)
+        ;; the cuts before this pair
+        (while (and cuts (<= (caar cuts) (car pair)))
+          (let ((cut (pop cuts)))
+            (run-to (max i (car cut)) (max j (cdr cut)))
+            (setq i (max i (car cut)) j (max j (cdr cut)))))
+        (run-to (car pair) (cdr pair))
+        (setq i (1+ (car pair)) j (1+ (cdr pair))))
+      (dolist (cut (append cuts (list (cons n m))))
+        (run-to (max i (car cut)) (max j (cdr cut)))
+        (setq i (max i (car cut)) j (max j (cdr cut)))))
+    (nreverse runs)))
+
+(defun pg-lcs-gaps (pairs n m &optional cuts)
   "The runs of two sequences of lengths N and M between their PAIRS.
 PAIRS, a list or a vector, are the pairs (I . J) of the indices of
 their paired elements, in increasing order.  A list of (RUN-A . RUN-B),
 the indices of the elements of the run in each sequence, each (FIRST
-. END), END excluded, or nil if the run is empty on this side."
-  (let ((runs nil) (i 0) (j 0))
-    (seq-doseq (pair (vconcat pairs (vector (cons n m))))
-      (when (or (< i (car pair)) (< j (cdr pair)))
-        (push (cons (and (< i (car pair)) (cons i (car pair)))
-                    (and (< j (cdr pair)) (cons j (cdr pair))))
-              runs))
-      (setq i (1+ (car pair)) j (1+ (cdr pair))))
-    (nreverse runs)))
+. END), END excluded, or nil if the run is empty on this side.  CUTS
+split the runs, see `pg-lcs-segments'."
+  (mapcar (lambda (run)
+            (cl-flet ((side (range) (and (< (car range) (cdr range)) range)))
+              (cons (side (car run)) (side (cdr run)))))
+          (pg-lcs-segments pairs n m cuts)))
 
 (provide 'pg-lcs)
 ;;; pg-lcs.el ends here
