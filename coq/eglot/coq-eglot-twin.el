@@ -65,7 +65,7 @@ see `coq-eglot-server-program'."
 ;;
 ;; Each twin points to the other one, see `coq-eglot--twin', and both
 ;; share a `coq-eglot-twin--twins': which one is the reference, their
-;; alignment, the timers of the pair.
+;; alignment, their manual or agent-provided anchors, the timers of the pair.
 
 (cl-defstruct (coq-eglot-twin--twins
                (:constructor coq-eglot-twin--make-twins (this other)))
@@ -74,15 +74,225 @@ THIS is the buffer `coq-eglot-twin-pair' was called in, OTHER the one
 paired with it, with an output of its own, see
 `coq-eglot-give-own-output'.  REFERENCE is the twin of reference, see
 `coq-eglot-twin-swap-reference'.  ALIGNMENT is the alignment of their
-sentences, see `coq-eglot-twin--align'.  HIGHLIGHT-TIMER and
-COMPARE-TIMER update their highlighting and compare their outputs, see
-`coq-eglot-twin--once'."
-  this other reference alignment highlight-timer compare-timer)
+sentences, see `coq-eglot-twin--align'.  ANCHORS is the ordered list of
+alignment constraints, see `coq-eglot-twin-anchor'; NEXT-ANCHOR-ID is the
+identifier to give the next one.  HIGHLIGHT-TIMER and COMPARE-TIMER update
+their highlighting and compare their outputs, see `coq-eglot-twin--once'."
+  this other reference alignment anchors next-anchor-id
+  highlight-timer compare-timer)
+
+(cl-defstruct (coq-eglot-twin-anchor
+               (:constructor coq-eglot-twin--make-anchor
+                             (id twins this-marker other-marker origin)))
+  "A constraint on the alignment of two twin scripts.
+THIS-MARKER and OTHER-MARKER denote corresponding sentence boundaries in the
+canonical buffers of TWINS.  ID is stable while the buffers remain paired.
+ORIGIN is `user' or `agent'.  Call the anchor API below instead of changing
+these fields directly."
+  id twins this-marker other-marker origin)
+
+(defvar coq-eglot-twin-anchors-changed-hook nil
+  "Hook run after the anchors of a twin pair change.
+Functions receive three arguments: the shared TWINS object, a change symbol
+among `added', `moved' and `removed', and the affected anchor.  The hook runs
+in the canonical `this' buffer of TWINS.")
 
 (defvar-local coq-eglot-twin--twins nil
   "The twins of the current script buffer, a `coq-eglot-twin--twins', or nil.
 The same in both twins.")
 (put 'coq-eglot-twin--twins 'permanent-local t)
+
+;;; Alignment anchors
+
+(defun coq-eglot-twin--anchor-twins-live (twins)
+  "Signal a user error unless TWINS are still paired; otherwise return TWINS."
+  (unless (coq-eglot-twin--live-p twins)
+    (user-error "Coq: these twin buffers are no longer paired"))
+  twins)
+
+(defun coq-eglot-twin--anchor-position (position buffer)
+  "Numeric POSITION in BUFFER, or a user error if it does not belong to it."
+  (let ((position
+         (if (markerp position)
+             (progn
+               (unless (eq (marker-buffer position) buffer)
+                 (user-error "Coq: anchor position belongs to another buffer"))
+               (marker-position position))
+           position)))
+    (unless (integer-or-marker-p position)
+      (user-error "Coq: invalid anchor position %S" position))
+    (with-current-buffer buffer
+      (save-restriction
+        (widen)
+        (unless (<= (point-min) position (point-max))
+          (user-error "Coq: anchor position %s is outside %s"
+                      position (buffer-name buffer)))))
+    position))
+
+(defun coq-eglot-twin--sentence-boundary (position buffer)
+  "Sentence boundary in BUFFER denoted by POSITION.
+Inside a sentence, use its end.  Between sentences, use the preceding end;
+before the first sentence, use `point-min'."
+  (setq position (coq-eglot-twin--anchor-position position buffer))
+  (with-current-buffer buffer
+    (save-restriction
+      (widen)
+      (if (= position (point-min))
+          (point-min)
+        (let ((previous (point-min)))
+          (catch 'boundary
+            (seq-doseq (sentence (coq-eglot-twin--sentences buffer))
+              (cond
+               ((< position (coq-eglot-twin--sentence-start sentence))
+                (throw 'boundary previous))
+               ((<= position (coq-eglot-twin--sentence-end sentence))
+                (throw 'boundary (coq-eglot-twin--sentence-end sentence)))
+               (t
+                (setq previous (coq-eglot-twin--sentence-end sentence)))))
+            previous))))))
+
+(defun coq-eglot-twin--anchor-marker (position buffer)
+  "Marker in BUFFER at the sentence boundary denoted by POSITION."
+  (with-current-buffer buffer
+    ;; Insertion type nil keeps an insertion exactly at the boundary after the
+    ;; anchor: the new sentence must not silently enter its aligned prefix.
+    (copy-marker (coq-eglot-twin--sentence-boundary position buffer) nil)))
+
+(defun coq-eglot-twin--anchor-this-position (anchor)
+  "Current position of ANCHOR in the canonical `this' buffer."
+  (marker-position (coq-eglot-twin-anchor-this-marker anchor)))
+
+(defun coq-eglot-twin--anchor-other-position (anchor)
+  "Current position of ANCHOR in the canonical `other' buffer."
+  (marker-position (coq-eglot-twin-anchor-other-marker anchor)))
+
+(defun coq-eglot-twin--ordered-anchors (anchors)
+  "A new list containing ANCHORS ordered by their `this' positions.
+Signal a user error if they are not strictly ordered in both buffers."
+  (setq anchors
+        (sort (copy-sequence anchors)
+              (lambda (left right)
+                (< (coq-eglot-twin--anchor-this-position left)
+                   (coq-eglot-twin--anchor-this-position right)))))
+  (cl-loop for (left right) on anchors while right
+           unless (and (< (coq-eglot-twin--anchor-this-position left)
+                          (coq-eglot-twin--anchor-this-position right))
+                       (< (coq-eglot-twin--anchor-other-position left)
+                          (coq-eglot-twin--anchor-other-position right)))
+           do (user-error "Coq: alignment anchors cannot cross or coincide"))
+  anchors)
+
+(defun coq-eglot-twin--known-anchor (anchor)
+  "TWINS owning ANCHOR, or a user error if ANCHOR is no longer registered."
+  (unless (coq-eglot-twin-anchor-p anchor)
+    (user-error "Coq: not an alignment anchor"))
+  (let ((twins (coq-eglot-twin-anchor-twins anchor)))
+    (coq-eglot-twin--anchor-twins-live twins)
+    (unless (memq anchor (coq-eglot-twin--twins-anchors twins))
+      (user-error "Coq: this alignment anchor no longer exists"))
+    twins))
+
+(defun coq-eglot-twin--anchor-actor (anchor actor action)
+  "Check that ACTOR may perform ACTION on ANCHOR."
+  (unless (memq actor '(user agent))
+    (user-error "Coq: invalid anchor actor %S" actor))
+  (when (and (eq actor 'agent)
+             (eq (coq-eglot-twin-anchor-origin anchor) 'user))
+    (user-error "Coq: an agent cannot %s a user alignment anchor" action)))
+
+(defun coq-eglot-twin--anchors-changed (twins change anchor)
+  "Invalidate TWINS after CHANGE to ANCHOR and notify observers."
+  (setf (coq-eglot-twin--twins-alignment twins) nil)
+  (let ((buffer (coq-eglot-twin--twins-this twins)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (run-hook-with-args 'coq-eglot-twin-anchors-changed-hook
+                            twins change anchor)))))
+
+(defun coq-eglot-twin-anchors (twins)
+  "Ordered alignment anchors of TWINS.
+Return a fresh list so callers cannot change the shared list itself."
+  (coq-eglot-twin--anchor-twins-live twins)
+  (copy-sequence (coq-eglot-twin--twins-anchors twins)))
+
+(cl-defun coq-eglot-twin-add-anchor
+    (twins position-this position-other &key (origin 'user))
+  "Add to TWINS an anchor between POSITION-THIS and POSITION-OTHER.
+Positions are interpreted in the canonical `this' and `other' buffers and
+normalized to sentence boundaries.  ORIGIN is `user' or `agent'.  Return the
+new anchor."
+  (coq-eglot-twin--anchor-twins-live twins)
+  (unless (memq origin '(user agent))
+    (user-error "Coq: invalid anchor origin %S" origin))
+  (let* ((this (coq-eglot-twin--twins-this twins))
+         (other (coq-eglot-twin--twins-other twins))
+         (this-marker (coq-eglot-twin--anchor-marker position-this this))
+         (other-marker (coq-eglot-twin--anchor-marker position-other other))
+         (id (or (coq-eglot-twin--twins-next-anchor-id twins) 0))
+         (anchor (coq-eglot-twin--make-anchor
+                  id twins this-marker other-marker origin)))
+    (condition-case err
+        (let ((anchors (coq-eglot-twin--ordered-anchors
+                        (cons anchor (coq-eglot-twin--twins-anchors twins)))))
+          (setf (coq-eglot-twin--twins-anchors twins) anchors
+                (coq-eglot-twin--twins-next-anchor-id twins) (1+ id))
+          (coq-eglot-twin--anchors-changed twins 'added anchor)
+          anchor)
+      (error
+       (set-marker this-marker nil)
+       (set-marker other-marker nil)
+       (signal (car err) (cdr err))))))
+
+(cl-defun coq-eglot-twin-move-anchor
+    (anchor position-this position-other &key (actor 'user))
+  "Move ANCHOR to POSITION-THIS and POSITION-OTHER.
+ACTOR is `user' or `agent'; an agent cannot move a user anchor."
+  (let* ((twins (coq-eglot-twin--known-anchor anchor))
+         (this-marker (coq-eglot-twin--anchor-marker
+                       position-this (coq-eglot-twin--twins-this twins)))
+         (other-marker (coq-eglot-twin--anchor-marker
+                        position-other (coq-eglot-twin--twins-other twins)))
+         (candidate (coq-eglot-twin--make-anchor
+                     (coq-eglot-twin-anchor-id anchor) twins
+                     this-marker other-marker
+                     (coq-eglot-twin-anchor-origin anchor))))
+    (coq-eglot-twin--anchor-actor anchor actor "move")
+    (unwind-protect
+        (let ((anchors (coq-eglot-twin--ordered-anchors
+                        (cons candidate
+                              (delq anchor
+                                    (copy-sequence
+                                     (coq-eglot-twin--twins-anchors twins)))))))
+          (set-marker (coq-eglot-twin-anchor-this-marker anchor)
+                      (marker-position this-marker))
+          (set-marker (coq-eglot-twin-anchor-other-marker anchor)
+                      (marker-position other-marker))
+          (setf (coq-eglot-twin--twins-anchors twins)
+                (mapcar (lambda (item) (if (eq item candidate) anchor item))
+                        anchors))
+          (coq-eglot-twin--anchors-changed twins 'moved anchor)
+          anchor)
+      (set-marker this-marker nil)
+      (set-marker other-marker nil))))
+
+(cl-defun coq-eglot-twin-remove-anchor (anchor &key (actor 'user))
+  "Remove ANCHOR.  ACTOR is `user' or `agent'.
+An agent cannot remove a user anchor."
+  (let ((twins (coq-eglot-twin--known-anchor anchor)))
+    (coq-eglot-twin--anchor-actor anchor actor "remove")
+    (setf (coq-eglot-twin--twins-anchors twins)
+          (delq anchor (coq-eglot-twin--twins-anchors twins)))
+    (set-marker (coq-eglot-twin-anchor-this-marker anchor) nil)
+    (set-marker (coq-eglot-twin-anchor-other-marker anchor) nil)
+    (coq-eglot-twin--anchors-changed twins 'removed anchor)
+    t))
+
+(defun coq-eglot-twin--discard-anchors (twins)
+  "Discard the ephemeral anchors of TWINS without notifying observers."
+  (dolist (anchor (coq-eglot-twin--twins-anchors twins))
+    (set-marker (coq-eglot-twin-anchor-this-marker anchor) nil)
+    (set-marker (coq-eglot-twin-anchor-other-marker anchor) nil))
+  (setf (coq-eglot-twin--twins-anchors twins) nil))
 
 (defun coq-eglot-twin--link (this other)
   "Make THIS and OTHER twins, OTHER the reference.  Return their twins.
@@ -310,7 +520,8 @@ buffers of its output are killed."
          (side (and twins (coq-eglot-twin--twins-other twins))))
     (when twins
       (coq-eglot-twin--cancel (coq-eglot-twin--twins-highlight-timer twins))
-      (coq-eglot-twin--cancel (coq-eglot-twin--twins-compare-timer twins)))
+      (coq-eglot-twin--cancel (coq-eglot-twin--twins-compare-timer twins))
+      (coq-eglot-twin--discard-anchors twins))
     (when (buffer-live-p side)
       (with-current-buffer side
         (coq-eglot-share-output)))
