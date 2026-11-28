@@ -403,11 +403,11 @@ Point is at the error, see `coq-eglot--highlight-error'.")
 
 (defun coq-eglot--highlight-error (start end)
   "Highlight the sentence between START and END, which failed.
-Like Proof General: the sentence with `proof-boring-face', and the
+Like Proof General: the sentence with `coq-error-sentence-face', and the
 location of the error, if known, with `coq-error-location-face' too.
 Move point to the error.  Run `coq-eglot-error-hook'."
   (coq-eglot--clear-error)
-  (coq-eglot--error-overlay start end 'proof-boring-face 0)
+  (coq-eglot--error-overlay start end 'coq-error-sentence-face 0)
   (let ((range (coq-eglot-session-error-range start end)))
     (when range
       (coq-eglot--error-overlay (car range) (cdr range)
@@ -1160,12 +1160,13 @@ Only the goals if GOALS-ONLY."
 
 (defun coq-eglot--show-error (text &optional scripted)
   "Display error TEXT in the response buffer, after \"Error: \".
-Only \"Error:\" has `proof-error-face', TEXT is highlighted like the
-other messages, like in Proof General.  With SCRIPTED, the error comes
-from scripting at the proof position."
+Only \"Error:\" has `coq-error-header-face', TEXT is highlighted like
+the other messages, like in Proof General.  With SCRIPTED, the error
+comes from scripting at the proof position."
   ;; not face: font-lock would remove it
   (coq-eglot--show-response
-   (concat (propertize "Error:" 'font-lock-face 'proof-error-face) " " text)
+   (concat (propertize "Error:" 'font-lock-face 'coq-error-header-face)
+           " " text)
    scripted))
 
 (defun coq-eglot--goals-at-position (&optional ask goals-only)

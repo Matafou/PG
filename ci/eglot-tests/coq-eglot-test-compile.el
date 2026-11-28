@@ -192,7 +192,7 @@ The sentences before it are checked."
     (should (string-match-p "undefined_identifier"
                             (buffer-text coq--compile-response-buffer)))
     (should (string-prefix-p "From EglotCompile Require eglot_compile_bad."
-                             (error-overlay-text 'proof-boring-face)))
+                             (error-overlay-text 'coq-error-sentence-face)))
     ;; nothing is compiled when the Require is the next sentence
     (run #'coq-eglot-assert-next-command)
     (should (position-at-marker-p "def"))

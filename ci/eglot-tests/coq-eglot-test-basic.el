@@ -61,15 +61,15 @@
 
 (ert-deftest coq-eglot-error-stops ()
   "Processing stops before the sentence that fails.
-Like Proof General, the sentence is highlighted with `proof-boring-face',
-the error location with `coq-error-location-face' too, and point moves
-there."
+Like Proof General, the sentence is highlighted with
+`coq-error-sentence-face', the error location with
+`coq-error-location-face' too, and point moves there."
   (with-test-file
     (run #'coq-eglot-process-buffer)
     (should (position-at-marker-p "before error"))
     (should (string-match-p "\\`Error: .*unknown_lemma" (buffer-text "*response*")))
     (should (string-match-p "\\`1 goal\n\n *=+\n *1 = 2" (buffer-text "*goals*")))
-    (should (equal (error-overlay-texts 'proof-boring-face)
+    (should (equal (error-overlay-texts 'coq-error-sentence-face)
                    '("rewrite unknown_lemma.")))
     (should (equal (error-overlay-texts 'coq-error-location-face)
                    '("unknown_lemma")))
@@ -180,7 +180,7 @@ are common to all backends."
                             (query #'coq-run-query "Check l")))
     (with-current-buffer "*response*"
       (should (eq (get-text-property (point-min) 'font-lock-face)
-                  'proof-error-face))
+                  'coq-error-header-face))
       (should-not (get-text-property (search-forward "was not found")
                                      'font-lock-face)))
     ;; the proof position does not move
@@ -498,7 +498,7 @@ buffers, on the active script buffer, like in Proof General."
     (should (eq (face-of "*response*" "double :") 'proof-declaration-name-face))
     (query #'coq-run-query "Check unknown_thing")
     ;; only "Error:" in the error face, the rest like the other messages
-    (should (eq (face-of "*response*" "Error:") 'proof-error-face))
+    (should (eq (face-of "*response*" "Error:") 'coq-error-header-face))
     (should-not (face-of "*response*" "The reference"))
     ;; the quoted terms like the goals, the rest not
     (query #'coq-run-query "Check (0 (fun n : nat => n))")
