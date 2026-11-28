@@ -1229,6 +1229,85 @@ In its window, if any.  See `coq-eglot-twin-position'."
         (pop-to-buffer twin)
         (goto-char pos)))))
 
+;;; Moving from difference to difference
+
+(defun coq-eglot-twin--zone-starts (&optional buffer)
+  "Where the diverging zones of BUFFER and of its twin begin.
+A list of (I . J), in BUFFER and in its twin, the index of the first
+sentence of the zone, or of the sentence following it where the zone
+is empty, the number of sentences if none.  BUFFER defaults to the
+current one.  See `coq-eglot-twin--zones'."
+  (with-current-buffer (or buffer (current-buffer))
+    (let ((starts nil) (i 0) (j 0))
+      (seq-doseq (pair (vconcat
+                        (coq-eglot-twin--align)
+                        (vector
+                         (cons (length (coq-eglot-twin--sentences))
+                               (length (coq-eglot-twin--sentences
+                                        coq-eglot--twin))))))
+        (when (or (< i (car pair)) (< j (cdr pair)))
+          (push (cons i j) starts))
+        (setq i (1+ (car pair)) j (1+ (cdr pair))))
+      (nreverse starts))))
+
+(defun coq-eglot-twin--sentence-position (i &optional buffer)
+  "Beginning of the sentence of index I of BUFFER, the current one by default.
+The end of the last sentence if there are I sentences, the beginning
+of the buffer if none."
+  (with-current-buffer (or buffer (current-buffer))
+    (let ((sentences (coq-eglot-twin--sentences)))
+      (cond
+       ((< i (length sentences))
+        (coq-eglot-twin--sentence-start (aref sentences i)))
+       ((> i 0) (coq-eglot-twin--sentence-end (aref sentences (1- i))))
+       (t (point-min))))))
+
+(defun coq-eglot-twin--difference (n pos &optional buffer)
+  "The Nth diverging zone after POS in BUFFER, before it if N is negative.
+BUFFER defaults to the current one.  (START . TWIN-START), where the
+zone begins in BUFFER and in its twin, see
+`coq-eglot-twin--zone-starts', or nil if there are not N zones."
+  (with-current-buffer (or buffer (current-buffer))
+    (let* ((twin coq-eglot--twin)
+           (starts
+            (mapcar (pcase-lambda (`(,i . ,j))
+                      (cons (coq-eglot-twin--sentence-position i)
+                            (coq-eglot-twin--sentence-position j twin)))
+                    (coq-eglot-twin--zone-starts)))
+           (candidates
+            (if (> n 0)
+                (seq-filter (lambda (start) (> (car start) pos)) starts)
+              (reverse
+               (seq-filter (lambda (start) (< (car start) pos)) starts)))))
+      (and (/= n 0) (nth (1- (abs n)) candidates)))))
+
+(defun coq-eglot-twin-next-difference (&optional n)
+  "Go to the beginning of the Nth next zone differing from the twin.
+Backward if N is negative.  A zone empty in this buffer, where the
+twin has more sentences, begins at the next sentence.  In its window,
+the twin goes to the same zone."
+  (interactive "p")
+  (pcase-let* ((n (or n 1))
+               (`(,this . ,twin) (coq-eglot-twin--script-and-twin))
+               (difference
+                (coq-eglot-twin--difference
+                 n (with-current-buffer this (point)) this)))
+    (unless difference
+      (user-error "Coq: no %s difference with the twin"
+                  (if (> n 0) "next" "previous")))
+    (unless (eq this (current-buffer))
+      (pop-to-buffer this))
+    (goto-char (car difference))
+    (let ((window (get-buffer-window twin)))
+      (when window
+        (set-window-point window (cdr difference))))))
+
+(defun coq-eglot-twin-previous-difference (&optional n)
+  "Go to the beginning of the Nth previous zone differing from the twin.
+See `coq-eglot-twin-next-difference'."
+  (interactive "p")
+  (coq-eglot-twin-next-difference (- (or n 1))))
+
 ;;; Comparison of the goals and messages
 ;;
 ;; When the proof positions of the twins correspond, their goals and

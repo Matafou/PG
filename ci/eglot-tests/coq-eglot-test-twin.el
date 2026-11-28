@@ -421,6 +421,54 @@ checked their version.  Inside, the end of the last paired sentence."
     (should (= (coq-eglot-twin-position (search-position "Check 2."))
                (search-position "Check 20." twin)))))
 
+(defun start-position (string &optional buffer)
+  "Position of the first STRING in BUFFER."
+  (- (search-position string buffer) (length string)))
+
+(ert-deftest coq-eglot-twin-next-difference ()
+  "From zone to zone, the twin in its window too.  A zone empty on one
+side begins at the next sentence, or at the end of the last one."
+  (with-twin-texts "Check 1. Check 2. Check 3. Check 4. Check 6."
+      "Check 1. Check 20. Check 3. Check 5. Check 4."
+    (should (equal (coq-eglot-twin--zone-starts) '((1 . 1) (3 . 3) (4 . 5))))
+    (should (equal (coq-eglot-twin--difference 3 (point-min) twin)
+                   (cons (search-position "Check 4." twin)
+                         (start-position "Check 6."))))
+    (let ((coq-eglot-mode t)
+          (window (split-window)))
+      (unwind-protect
+          (progn
+            (set-window-buffer window twin)
+            (goto-char (point-min))
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should (= (window-point window) (start-position "Check 20." twin)))
+            ;; the twin has more: before the next sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 4.")))
+            (should (= (window-point window) (start-position "Check 5." twin)))
+            ;; the twin has less: at the end of its last sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 6.")))
+            (should (= (window-point window) (search-position "Check 4." twin)))
+            (should-error (coq-eglot-twin-next-difference) :type 'user-error)
+            (should (= (point) (start-position "Check 6.")))
+            ;; backward, from inside a zone to its beginning
+            (goto-char (point-max))
+            (coq-eglot-twin-previous-difference 2)
+            (should (= (point) (start-position "Check 4.")))
+            (goto-char (search-position "Check 2"))
+            (coq-eglot-twin-previous-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should-error (coq-eglot-twin-previous-difference)
+                          :type 'user-error))
+        (delete-window window))))
+  ;; no difference
+  (with-twin-texts "Check 1." "Check  1."
+    (let ((coq-eglot-mode t))
+      (should-not (coq-eglot-twin--zone-starts))
+      (should-error (coq-eglot-twin-next-difference) :type 'user-error))))
+
 (ert-deftest coq-eglot-twin-highlight ()
   "The diverging sentences of both twins are highlighted, contiguous
 ones together, and updated when idle after a change."

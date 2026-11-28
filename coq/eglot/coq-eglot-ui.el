@@ -291,6 +291,12 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Go to Twin Position" coq-eglot-twin-goto-twin-position
       :active coq-eglot--twin
       :help "The same place in the twin, after aligning their sentences"]
+     ["Next Difference" coq-eglot-twin-next-difference
+      :active coq-eglot--twin
+      :help "The next zone differing from the twin, also in the twin"]
+     ["Previous Difference" coq-eglot-twin-previous-difference
+      :active coq-eglot--twin
+      :help "The previous zone differing from the twin, also in the twin"]
      ["Swap Reference" coq-eglot-twin-swap-reference
       :active coq-eglot--twin
       :help "The differences of the other twin are shown as removed"]
