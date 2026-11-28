@@ -463,6 +463,11 @@ side begins at the next sentence, or at the end of the last one."
             (should-error (coq-eglot-twin-previous-difference)
                           :type 'user-error))
         (delete-window window))))
+  ;; the keys
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t n")
+              #'coq-eglot-twin-next-difference))
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t p")
+              #'coq-eglot-twin-previous-difference))
   ;; no difference
   (with-twin-texts "Check 1." "Check  1."
     (let ((coq-eglot-mode t))
@@ -546,6 +551,43 @@ ones together, and updated when idle after a change."
       (should (equal (highlighted twin) '("Check 20. Check 30.")))
       (coq-eglot-twin--stop-alignment twin)
       (should-not (highlighted twin)))))
+
+(ert-deftest coq-eglot-twin-toggle-highlight ()
+  "Turned off, the differences are neither shown nor updated after a
+change.  Turned on again, they are shown as they are now."
+  (with-twin-texts "Check 1. Check 2. Check 3." "Check 1. Check 20. Check 3."
+    (let ((coq-eglot-twin-highlight-differences t))
+      (cl-flet ((highlighted (buffer)
+                  (with-current-buffer buffer
+                    (sort (mapcar (lambda (overlay)
+                                    (buffer-substring (overlay-start overlay)
+                                                      (overlay-end overlay)))
+                                  (seq-filter
+                                   (lambda (overlay)
+                                     (overlay-get overlay 'coq-eglot-twin))
+                                   (overlays-in (point-min) (point-max))))
+                          #'string<))))
+        (coq-eglot-twin--highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (coq-eglot-twin-toggle-highlight)
+        (should-not coq-eglot-twin-highlight-differences)
+        (should-not (highlighted (current-buffer)))
+        (should-not (highlighted twin))
+        (should-not coq-eglot-twin--overlays)
+        ;; editing: no update
+        (with-current-buffer twin
+          (add-hook 'after-change-functions #'coq-eglot-twin--after-change nil t)
+          (goto-char (point-max))
+          (insert " Check 4."))
+        (should-not (coq-eglot-twin--twins-highlight-timer coq-eglot-twin--twins))
+        (coq-eglot-twin--highlight)
+        (should-not (highlighted twin))
+        ;; on again, with the change
+        (coq-eglot-twin-toggle-highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (should (equal (highlighted twin) '("Check 20." "Check 4.")))
+        (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t d")
+                    #'coq-eglot-twin-toggle-highlight))))))
 
 (ert-deftest coq-eglot-twin-refine-comments ()
   "The words of the comments and the blanks are not compared."

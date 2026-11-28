@@ -297,6 +297,10 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Previous Difference" coq-eglot-twin-previous-difference
       :active coq-eglot--twin
       :help "The previous zone differing from the twin, also in the twin"]
+     ["Highlight Differences" coq-eglot-twin-toggle-highlight
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-highlight-differences)
+      :help "Show the zones differing from the twin, off to edit without them"]
      ["Swap Reference" coq-eglot-twin-swap-reference
       :active coq-eglot--twin
       :help "The differences of the other twin are shown as removed"]

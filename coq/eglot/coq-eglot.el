@@ -2299,8 +2299,17 @@ messages windows are laid out."
 
 ;;; Mode
 
+(defvar-keymap coq-eglot-twin-prefix-map
+  :doc "Keys of twins, under C-c C-t, see `coq-eglot-twin-pair'.
+With `repeat-mode', n and p alone repeat."
+  :repeat (:exit (coq-eglot-twin-toggle-highlight))
+  "n" #'coq-eglot-twin-next-difference
+  "p" #'coq-eglot-twin-previous-difference
+  "d" #'coq-eglot-twin-toggle-highlight)
+
 (defvar-keymap coq-eglot-mode-map
-  :doc "Keymap of the Eglot backend of Coq, same keys as Proof General."
+  :doc "Keymap of the Eglot backend of Coq, same keys as Proof General.
+And C-c C-t for twins, `coq-eglot-twin-prefix-map'."
   "C-c C-n" #'coq-eglot-assert-next-command
   "C-c C-u" #'coq-eglot-undo-last-command
   "C-c RET" #'coq-eglot-goto-point
@@ -2313,7 +2322,8 @@ messages windows are laid out."
   "C-c C-l" #'coq-eglot-layout-windows
   "C-c C-o" #'coq-eglot-display-some-buffers
   "C-c C-." #'coq-eglot-goto-end-of-locked
-  "C-c C-v" #'coq-eglot-query)
+  "C-c C-v" #'coq-eglot-query
+  "C-c C-t" coq-eglot-twin-prefix-map)
 
 ;; like in Proof General, in the goals buffer only
 (coq-hyps-define-keys coq-eglot-goals-mode-map)
@@ -2442,6 +2452,7 @@ buffer is set up, after the configuration of the user."
 (autoload 'coq-eglot-twin-goto-twin-position "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-next-difference "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-previous-difference "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-toggle-highlight "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-toggle-synchronize "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-swap-reference "coq-eglot-twin" nil t)
 

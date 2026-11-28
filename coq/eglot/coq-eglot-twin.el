@@ -469,6 +469,14 @@ a single command spanning hundreds of lines."
   :type 'natnum
   :group 'coq-eglot)
 
+(defcustom coq-eglot-twin-highlight-differences t
+  "If non-nil, highlight the diverging sentences of twins.
+Nil to edit without them: they are neither shown nor updated.  See
+`coq-eglot-twin-toggle-highlight'.  The differences of the goals and
+messages depend on `coq-eglot-twin-compare-outputs'."
+  :type 'boolean
+  :group 'coq-eglot)
+
 (defcustom coq-eglot-twin-idle-delay 1.0
   "Seconds after the last edit before updating the twin highlighting.
 Every new change restarts this debounce delay.  The update reparses the
@@ -861,7 +869,13 @@ Only in the zones with sentences on both sides, see
   "Highlight the diverging sentences of BUFFER and of its twin.
 BUFFER defaults to the current one."
   (with-current-buffer (or buffer (current-buffer))
-    (when (buffer-live-p coq-eglot--twin)
+    (cond
+     ((not (buffer-live-p coq-eglot--twin)))
+     ((not coq-eglot-twin-highlight-differences)
+      (coq-eglot-twin--unhighlight)
+      (with-current-buffer coq-eglot--twin
+        (coq-eglot-twin--unhighlight)))
+     (t
       (let ((zones (coq-eglot-twin--zones))
             (twin coq-eglot--twin))
         (coq-eglot-twin--highlight-zones zones)
@@ -874,7 +888,21 @@ BUFFER defaults to the current one."
             ;; the colors of the theme may have changed
             (setq coq-eglot-twin--blend-colors nil
                   coq-eglot-twin--blend-state nil)
-            (coq-eglot-twin--update-blend)))))))
+            (coq-eglot-twin--update-blend))))))))
+
+(defun coq-eglot-twin-toggle-highlight ()
+  "Turn the highlighting of the differences of the twins on or off.
+Of all the twins, see `coq-eglot-twin-highlight-differences'."
+  (interactive)
+  (setq coq-eglot-twin-highlight-differences
+        (not coq-eglot-twin-highlight-differences))
+  (dolist (buffer (buffer-list))
+    (let ((twins (buffer-local-value 'coq-eglot-twin--twins buffer)))
+      (when (and (coq-eglot-twin--live-p twins)
+                 (eq buffer (coq-eglot-twin--twins-this twins)))
+        (coq-eglot-twin--highlight buffer))))
+  (message "Coq: highlighting of the differences of the twins %s"
+           (if coq-eglot-twin-highlight-differences "on" "off")))
 
 (defun coq-eglot-twin--background (face)
   "The background color of FACE, or nil.
@@ -1000,7 +1028,7 @@ around the bounds that moved are blended again."
         (set-marker coq-eglot-twin--sentences-dirty-end end))
     (setq coq-eglot-twin--sentences-dirty-end (copy-marker end t)))
   (let ((twins coq-eglot-twin--twins))
-    (when twins
+    (when (and twins coq-eglot-twin-highlight-differences)
       (coq-eglot-twin--cancel
        (coq-eglot-twin--twins-highlight-timer twins))
       (setf (coq-eglot-twin--twins-highlight-timer twins)
