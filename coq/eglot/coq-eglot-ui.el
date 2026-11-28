@@ -301,6 +301,10 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
       :style toggle
       :selected (bound-and-true-p coq-eglot-twin-highlight-differences)
       :help "Show the zones differing from the twin, off to edit without them"]
+     ["Highlight Output Differences" coq-eglot-twin-toggle-compare-outputs
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-compare-outputs)
+      :help "Show the differences of the goals and messages of the twins"]
      ["Swap Reference" coq-eglot-twin-swap-reference
       :active coq-eglot--twin
       :help "The differences of the other twin are shown as removed"]

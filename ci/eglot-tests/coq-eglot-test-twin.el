@@ -933,6 +933,18 @@ twins are highlighted; not while they are at other positions."
         (should-not (twin-differences twin-response)))
       (should (member '("1" . coq-eglot-twin-refine-added)
                       (twin-differences goals)))
+      ;; turned off and on again, from the goals buffer
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t d")))
+                  #'coq-eglot-twin-toggle-compare-outputs))
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t n")))
+                  #'coq-eglot-twin-next-difference))
+      (let ((coq-eglot-twin-compare-outputs t))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should-not (twin-differences goals))
+        (should-not (twin-differences twin-goals))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should (member '("1" . coq-eglot-twin-refine-added)
+                        (twin-differences goals))))
       ;; not compared when the positions do not correspond
       (let ((coq-eglot-twin-synchronize nil))
         (run #'coq-eglot-retract-buffer)

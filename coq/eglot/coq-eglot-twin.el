@@ -1346,7 +1346,8 @@ See `coq-eglot-twin-next-difference'."
 
 (defcustom coq-eglot-twin-compare-outputs t
   "If non-nil, highlight the differences of the goals and messages of twins.
-When their proof positions correspond, see `coq-eglot-twin-position'."
+When their proof positions correspond, see `coq-eglot-twin-position'.
+See `coq-eglot-twin-toggle-compare-outputs'."
   :type 'boolean
   :group 'coq-eglot)
 
@@ -1432,6 +1433,19 @@ explicit query such as About or Search is local to the buffer where it ran."
                   (coq-eglot-twin--face nil twin)
                   (coq-eglot-twin--face t twin))))
              outputs twin-outputs '(goals conclusion response))))
+
+(defun coq-eglot-twin-toggle-compare-outputs ()
+  "Turn the highlighting of the differences of the goals and messages on or off.
+Of all the twins, see `coq-eglot-twin-compare-outputs'."
+  (interactive)
+  (setq coq-eglot-twin-compare-outputs (not coq-eglot-twin-compare-outputs))
+  (dolist (buffer (buffer-list))
+    (let ((twins (buffer-local-value 'coq-eglot-twin--twins buffer)))
+      (when (and (coq-eglot-twin--live-p twins)
+                 (eq buffer (coq-eglot-twin--twins-this twins)))
+        (coq-eglot-twin--compare-outputs buffer))))
+  (message "Coq: highlighting of the differences of the goals and messages %s"
+           (if coq-eglot-twin-compare-outputs "on" "off")))
 
 (defun coq-eglot-twin--pieces (buffer regexp &optional start end no-comments)
   "Vector of the matches of REGEXP in BUFFER, between START and END.

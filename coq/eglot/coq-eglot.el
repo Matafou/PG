@@ -2328,6 +2328,17 @@ And C-c C-t for twins, `coq-eglot-twin-prefix-map'."
 ;; like in Proof General, in the goals buffer only
 (coq-hyps-define-keys coq-eglot-goals-mode-map)
 
+(defvar-keymap coq-eglot-twin-output-prefix-map
+  :doc "Keys of twins in the goals and response buffers, under C-c C-t.
+Those of the script buffers, `coq-eglot-twin-prefix-map', but d turns
+the highlighting of the differences of the goals and messages on or off."
+  :parent coq-eglot-twin-prefix-map
+  "d" #'coq-eglot-twin-toggle-compare-outputs)
+
+(keymap-set coq-eglot-goals-mode-map "C-c C-t" coq-eglot-twin-output-prefix-map)
+(keymap-set coq-eglot-response-mode-map "C-c C-t"
+            coq-eglot-twin-output-prefix-map)
+
 (easy-menu-define coq-eglot-menu coq-eglot-mode-map
   "Menu of the Eglot backend of Coq."
   coq-eglot--menu-spec)
@@ -2453,6 +2464,7 @@ buffer is set up, after the configuration of the user."
 (autoload 'coq-eglot-twin-next-difference "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-previous-difference "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-toggle-highlight "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-toggle-compare-outputs "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-toggle-synchronize "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-swap-reference "coq-eglot-twin" nil t)
 
