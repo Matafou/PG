@@ -2302,10 +2302,16 @@ messages windows are laid out."
 (defvar-keymap coq-eglot-twin-prefix-map
   :doc "Keys of twins, under C-c C-t, see `coq-eglot-twin-pair'.
 With `repeat-mode', n and p alone repeat."
-  :repeat (:exit (coq-eglot-twin-toggle-highlight))
+  :repeat (:exit (coq-eglot-twin-toggle-highlight
+                  coq-eglot-twin-toggle-synchronize
+                  coq-eglot-twin-synchronize-here
+                  coq-eglot-twin-remove-anchor))
   "n" #'coq-eglot-twin-next-difference
   "p" #'coq-eglot-twin-previous-difference
-  "d" #'coq-eglot-twin-toggle-highlight)
+  "d" #'coq-eglot-twin-toggle-highlight
+  "s" #'coq-eglot-twin-toggle-synchronize
+  "a" #'coq-eglot-twin-synchronize-here
+  "k" #'coq-eglot-twin-remove-anchor)
 
 (defvar-keymap coq-eglot-mode-map
   :doc "Keymap of the Eglot backend of Coq, same keys as Proof General.
@@ -2467,6 +2473,9 @@ buffer is set up, after the configuration of the user."
 (autoload 'coq-eglot-twin-toggle-compare-outputs "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-toggle-synchronize "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-swap-reference "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-synchronize-here "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-remove-anchor "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-remove-all-anchors "coq-eglot-twin" nil t)
 
 (provide 'coq-eglot)
 

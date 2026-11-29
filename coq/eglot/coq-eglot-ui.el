@@ -311,6 +311,15 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Synchronize Proof Positions" coq-eglot-twin-toggle-synchronize
       :style toggle :selected (bound-and-true-p coq-eglot-twin-synchronize)
       :help "The proof position of a twin follows the one of the other"]
+     ["Synchronize Here" coq-eglot-twin-synchronize-here
+      :active coq-eglot--twin
+      :help "The proof positions of the twins correspond: anchor them, \
+then synchronize"]
+     ["Remove Anchor" coq-eglot-twin-remove-anchor
+      :active coq-eglot--twin
+      :help "Remove the anchor nearest to point"]
+     ["Remove All Anchors" coq-eglot-twin-remove-all-anchors
+      :active coq-eglot--twin]
      ("Rocq of the Twin" :filter coq-eglot-twin--rocq-menu
       :active coq-eglot--twin
       :help "The Rocq checking the twin, the buffer with its own goals")
