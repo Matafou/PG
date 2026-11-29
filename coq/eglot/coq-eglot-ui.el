@@ -188,6 +188,10 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Detailed Other Goals" coq-eglot-toggle-detailed-goals
       :style toggle :selected coq-eglot-detailed-goals
       :help "The other goals with their hypotheses, by level"]
+     ;; also in the OPTIONS menu, see `coq-eglot--options-menu'
+     ["Compact Contexts" coq-eglot-toggle-compact-contexts
+      :style toggle :selected coq-eglot-compact-contexts
+      :help "Put compatible hypotheses on the same line"]
      ("3 Windows mode layout"
       ["smart"
        (coq-eglot-set-layout-option 'proof-three-window-mode-policy 'smart)
@@ -240,9 +244,11 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
                               (not proof-shrink-windows-tofit))
       :style toggle :selected proof-shrink-windows-tofit
       :active (not proof-multiple-frames-enable)
-      :help "The goals and messages windows below the script fit their content"])
+      :help "The goals and messages windows one above the other share their height"])
     ["Fold Other Goals" coq-toggle-other-goals
      :style toggle :selected coq-fold-other-goals]
+    ["Fold Error Environments" coq-toggle-error-environment
+     :style toggle :selected coq-fold-error-environment]
     ,(coq-eglot--menu-with-warnings coq-compile-menu)
     ["Double Hit Electric Terminator" proof-double-hit-toggle
      :style toggle :selected proof-double-hit-enable]
@@ -273,6 +279,8 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
     ["Interrupt" coq-eglot-interrupt]
     ["Restart Server" coq-eglot-restart-server]
     ["Exit Server" coq-eglot-exit]
+    ("Rocq Version" :filter coq-eglot-servers-menu
+     :help "The Rocq checking the files of the project, for this session")
     "---"
     ("Two Rocq"
      ["Pair With..." coq-eglot-twin-pair
@@ -283,15 +291,37 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Go to Twin Position" coq-eglot-twin-goto-twin-position
       :active coq-eglot--twin
       :help "The same place in the twin, after aligning their sentences"]
+     ["Next Difference" coq-eglot-twin-next-difference
+      :active coq-eglot--twin
+      :help "The next zone differing from the twin, also in the twin"]
+     ["Previous Difference" coq-eglot-twin-previous-difference
+      :active coq-eglot--twin
+      :help "The previous zone differing from the twin, also in the twin"]
+     ["Highlight Differences" coq-eglot-twin-toggle-highlight
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-highlight-differences)
+      :help "Show the zones differing from the twin, off to edit without them"]
+     ["Highlight Output Differences" coq-eglot-twin-toggle-compare-outputs
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-compare-outputs)
+      :help "Show the differences of the goals and messages of the twins"]
      ["Swap Reference" coq-eglot-twin-swap-reference
       :active coq-eglot--twin
       :help "The differences of the other twin are shown as removed"]
      ["Synchronize Proof Positions" coq-eglot-twin-toggle-synchronize
       :style toggle :selected (bound-and-true-p coq-eglot-twin-synchronize)
       :help "The proof position of a twin follows the one of the other"]
-     ["Twin Opam Switch..." coq-eglot-twin-set-opam-switch
+     ("Rocq of the Twin" :filter coq-eglot-twin--rocq-menu
       :active coq-eglot--twin
-      :help "The server of the twin from another opam switch"]
+      :help "The Rocq checking the twin, the buffer with its own goals")
+     ["Two Servers" coq-eglot-twin-toggle-two-servers
+      :style toggle
+      :selected (and (fboundp 'coq-eglot-twin-two-servers-p)
+                     (coq-eglot-twin-two-servers-p))
+      :active (and coq-eglot--twin (fboundp 'coq-eglot-twin--same-project-p)
+                   (coq-eglot-twin--same-project-p (current-buffer)
+                                                   coq-eglot--twin))
+      :help "Twins of one project checked at the same time, using more memory"]
      ["Unpair" coq-eglot-twin-unpair
       :active coq-eglot--twin]))
   "Menu of the Eglot backend of Coq, see `easy-menu-define'.")

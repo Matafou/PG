@@ -62,15 +62,17 @@
 (ert-deftest coq-eglot-error-stops ()
   "Processing stops before the sentence that fails.
 Like Proof General, the sentence is highlighted with `proof-boring-face',
-the error location with `proof-warning-face', and point moves there."
+the error location with `coq-error-location-face' too, and point moves
+there."
   (with-test-file
     (run #'coq-eglot-process-buffer)
     (should (position-at-marker-p "before error"))
-    (should (string-match-p "unknown_lemma" (buffer-text "*response*")))
+    (should (string-match-p "\\`Error: .*unknown_lemma" (buffer-text "*response*")))
     (should (string-match-p "\\`1 goal\n\n *=+\n *1 = 2" (buffer-text "*goals*")))
-    (should (equal (error-overlay-text 'proof-boring-face)
-                   "rewrite unknown_lemma."))
-    (should (equal (error-overlay-text 'proof-warning-face) "unknown_lemma"))
+    (should (equal (error-overlay-texts 'proof-boring-face)
+                   '("rewrite unknown_lemma.")))
+    (should (equal (error-overlay-texts 'coq-error-location-face)
+                   '("unknown_lemma")))
     (should (looking-at "unknown_lemma"))
     ;; the next command removes the highlighting
     (run #'coq-eglot-undo-last-command)
@@ -173,12 +175,30 @@ are common to all backends."
     ;; l is defined after the proof position
     (should (string-match-p "not a defined object"
                             (query #'coq-run-query "About l")))
-    ;; errors are displayed as such
-    (should (string-match-p "was not found" (query #'coq-run-query "Check l")))
+    ;; errors are displayed as such: only "Error:" in the error face
+    (should (string-match-p "\\`Error: .*was not found"
+                            (query #'coq-run-query "Check l")))
     (with-current-buffer "*response*"
-      (should (eq (get-text-property (point-min) 'font-lock-face) 'error)))
+      (should (eq (get-text-property (point-min) 'font-lock-face)
+                  'proof-error-face))
+      (should-not (get-text-property (search-forward "was not found")
+                                     'font-lock-face)))
     ;; the proof position does not move
     (should (position-at-marker-p "definition"))))
+
+(ert-deftest coq-eglot-message-levels ()
+  "Errors and warnings come after \"Error: \" and \"Warning: \", like in
+Proof General, the other messages alone."
+  (with-test-file
+    (goto-marker "split")
+    (run #'coq-eglot-goto-point)
+    (should (string-prefix-p
+             "Warning: Could not enable unknown warning"
+             (query #'coq-eglot-run-query "Set Warnings \"+nonexistent-xyz\".")))
+    (let ((text (query #'coq-eglot-run-query "Check (1 + true).")))
+      (should (string-prefix-p "Error: " text))
+      (should-not (string-match-p "Coq: " text)))
+    (should (string-prefix-p "double\n" (query #'coq-eglot-run-query "Check double.")))))
 
 (ert-deftest coq-eglot-query-flags ()
   "Queries can use other printing flags, for this query only.
@@ -477,8 +497,13 @@ buffers, on the active script buffer, like in Proof General."
     (query #'coq-run-query "About double")
     (should (eq (face-of "*response*" "double :") 'proof-declaration-name-face))
     (query #'coq-run-query "Check unknown_thing")
-    ;; fontification keeps the face of errors
-    (should (eq (face-of "*response*" "The reference") 'error))))
+    ;; only "Error:" in the error face, the rest like the other messages
+    (should (eq (face-of "*response*" "Error:") 'proof-error-face))
+    (should-not (face-of "*response*" "The reference"))
+    ;; the quoted terms like the goals, the rest not
+    (query #'coq-run-query "Check (0 (fun n : nat => n))")
+    (should (eq (face-of "*response*" "fun n") 'font-lock-type-face))
+    (should-not (face-of "*response*" "cannot be applied"))))
 
 (ert-deftest coq-eglot-split-goals ()
   "The conclusion can be displayed apart from the hypotheses."
@@ -1230,14 +1255,27 @@ The next command starts a new server."
 
 (ert-deftest coq-eglot-exit-other-buffer-checking ()
   "Stopping or restarting the server from a buffer stops the check of
-another buffer of the server: no answer will come, it is not busy."
+another buffer of the server: no answer will come, it is not busy.  In
+a project, isolated files have servers of their own."
+  (let ((dir (file-name-as-directory (make-temp-file "coq-eglot-exit-" t))))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "_CoqProject" dir)
+            (insert "-R . Exit\n"))
+          (dolist (file '("eglot_slow.v" "eglot_test.v"))
+            (copy-file file (expand-file-name file dir)))
+          (exit-other-buffer-checking dir))
+      (delete-directory dir t))))
+
+(defun exit-other-buffer-checking (dir)
+  "Body of `coq-eglot-exit-other-buffer-checking', in project DIR."
   (dolist (command '(coq-eglot-restart-server coq-eglot-exit))
-    (with-file "eglot_slow.v"
+    (with-file (expand-file-name "eglot_slow.v" dir)
       (force-new-check)
       (let ((slow (current-buffer)))
         (coq-eglot-process-buffer)
         (should (coq-eglot-checking-p))
-        (with-test-file
+        (with-file (expand-file-name "eglot_test.v" dir)
           (funcall command))
         (with-current-buffer slow
           (should-not (coq-eglot-checking-p))
@@ -1355,38 +1393,82 @@ position before it, instead of going back to the beginning."
   (should-not (coq-eglot-lsp--memprof-p nil)))
 
 (ert-deftest coq-eglot-server-command ()
-  "The server is rocq-lsp, else coq-lsp, unless set by the user."
-  (let ((coq-eglot-server-program nil))
-    (with-programs '("rocq-lsp" "coq-lsp")
-      (should (equal (coq-eglot-lsp-server-command) '("rocq-lsp"))))
-    (with-programs '("coq-lsp")
-      (should (equal (coq-eglot-lsp-server-command) '("coq-lsp"))))
-    (with-programs '()
-      (should-error (coq-eglot-lsp-server-command) :type 'user-error)))
-  (let ((coq-eglot-server-program '("/opt/coq-lsp" "--foo")))
-    (with-programs '("/opt/coq-lsp" "coq-lsp")
-      (should (equal (coq-eglot-lsp-server-command) '("/opt/coq-lsp" "--foo"))))
-    (with-programs '("coq-lsp")
-      (should-error (coq-eglot-lsp-server-command) :type 'user-error))))
+  "The server is the rocq-lsp, else the coq-lsp, next to the Rocq found
+in `exec-path', with `coq-eglot-server-args'.  None next to it: refused,
+even if another one is in `exec-path'."
+  (without-user-rocq
+    (let ((coq-eglot-server-args '("--foo")))
+      (with-installation '("rocq" "coqtop" "rocq-lsp" "coq-lsp")
+        (let ((exec-path (list bin)))
+          (should (equal (coq-eglot-lsp-rocq) (expand-file-name "rocq" bin)))
+          (should (equal (coq-eglot-lsp-server-command)
+                         (list (expand-file-name "rocq-lsp" bin) "--foo")))))
+      (with-installation '("coqtop" "coq-lsp")
+        (let ((exec-path (list bin)))
+          (should (equal (coq-eglot-lsp-rocq) (expand-file-name "coqtop" bin)))
+          (should (equal (coq-eglot-lsp-server-command)
+                         (list (expand-file-name "coq-lsp" bin) "--foo")))))
+      (with-installation '("coq-lsp")
+        (let ((lsp-bin bin))
+          (with-installation '("rocq")
+            (let ((exec-path (list bin lsp-bin)))
+              (should-error (coq-eglot-lsp-server-command) :type 'user-error)))))
+      (let ((exec-path nil))
+        (should-error (coq-eglot-lsp-rocq) :type 'user-error)))))
+
+(ert-deftest coq-eglot-server-of-link ()
+  "Through a link to a Rocq, the server next to its true name."
+  (with-installation '("rocq" "coq-lsp")
+    (let ((link (make-temp-file "coq-eglot-link-")))
+      (delete-file link)
+      (make-symbolic-link (expand-file-name "rocq" bin) link)
+      (unwind-protect
+          (should (equal (coq-eglot-lsp-server-program link)
+                         (expand-file-name "coq-lsp" bin)))
+        (delete-file link)))))
+
+(ert-deftest coq-eglot-user-rocq ()
+  "The Rocq set by the user in `coq-prog-name', locally or with
+customize, takes precedence over the one of `exec-path'."
+  (with-installation '("rocq" "coq-lsp")
+    (let ((exec-path (list bin))
+          (found (expand-file-name "rocq" bin)))
+      (with-installation '("coqtop" "coq-lsp")
+        (let ((user (expand-file-name "coqtop" bin)))
+          (without-user-rocq
+            (with-temp-buffer
+              (should (equal (coq-eglot-lsp-rocq) found))
+              (setq-local coq-prog-name user)
+              (should (equal (coq-eglot-lsp-user-rocq) user))
+              (should (equal (coq-eglot-lsp-rocq) user)))
+            (with-temp-buffer
+              ;; a global value not set by the user, like the one of PG
+              (let ((coq-prog-name user))
+                (should (equal (coq-eglot-lsp-rocq) found))
+                (put 'coq-prog-name 'customized-value (list user))
+                (should (equal (coq-eglot-lsp-rocq) user))))))))))
 
 (ert-deftest coq-eglot-strong-interrupt-option ()
   "The option --int_backend=Mp is added according to the OCaml version."
-  (with-programs '("coq-lsp")
-    (let ((coq-eglot-server-program '("coq-lsp")))
-      (cl-flet ((with-ocaml (version value)
-                  (cl-letf (((symbol-function 'coq-eglot-lsp--ocaml-version)
-                             (lambda (_) version)))
-                    (let ((coq-eglot-strong-interrupt value))
-                      (member "--int_backend=Mp" (coq-eglot-lsp--contact))))))
-        (should (with-ocaml "5.4.1" 'auto))
-        (should-not (with-ocaml "5.1.0" 'auto))
-        (should-not (with-ocaml nil 'auto))
-        (should (with-ocaml "5.1.0" t))
-        (should-not (with-ocaml "5.4.1" nil))))
-    ;; not added if the program already has the option
-    (let ((coq-eglot-server-program '("coq-lsp" "--int_backend=Coq"))
-          (coq-eglot-strong-interrupt t))
-      (should-not (member "--int_backend=Mp" (coq-eglot-lsp--contact))))))
+  (with-installation '("rocq" "coq-lsp")
+    (without-user-rocq
+      (let ((exec-path (list bin))
+            (coq-eglot-server-args nil))
+        (cl-flet ((with-ocaml (version value)
+                    (cl-letf (((symbol-function 'coq-eglot-lsp--ocaml-version)
+                               (lambda (_) version)))
+                      (let ((coq-eglot-strong-interrupt value))
+                        (member "--int_backend=Mp" (coq-eglot-lsp--contact))))))
+          (should (with-ocaml "5.4.1" 'auto))
+          (should-not (with-ocaml "5.1.0" 'auto))
+          (should-not (with-ocaml nil 'auto))
+          (should (with-ocaml "5.1.0" t))
+          (should-not (with-ocaml "5.4.1" nil))))
+      ;; not added if the arguments already have the option
+      (let ((exec-path (list bin))
+            (coq-eglot-server-args '("--int_backend=Coq"))
+            (coq-eglot-strong-interrupt t))
+        (should-not (member "--int_backend=Mp" (coq-eglot-lsp--contact)))))))
 
 (ert-deftest coq-eglot-ocaml-version-detection ()
   "The OCaml version of the server is the one of ocamlc next to it."
@@ -2235,11 +2317,11 @@ goals window needs: they are displayed only if the response leaves room."
                       (mode-line (- (window-total-height goals)
                                     (window-body-height goals))))
                   (should start)
-                  (should (= (coq-eglot--window-need goals)
+                  (should (= (proof-window-need goals)
                              (+ mode-line 1
                                 (count-screen-lines (point-min) start nil
                                                     goals))))
-                  (should (< (coq-eglot--window-need goals)
+                  (should (< (proof-window-need goals)
                              (+ mode-line
                                 (count-screen-lines (point-min) (point-max)
                                                     nil goals))))))))

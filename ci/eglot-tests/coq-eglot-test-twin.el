@@ -120,82 +120,62 @@ response buffers are killed.  Killing a twin unpairs."
       (should-not (get-buffer "*goals*<eglot_other.v>")))))
 
 (ert-deftest coq-eglot-twin-server-label ()
-  "The mode line shows the opam switch of the server of a twin."
-  (should (equal (coq-eglot-twin--server-label
-                  "/home/u/.opam/rocq-9.2/bin/coq-lsp")
+  "The mode line shows the opam switch of the Rocq of a twin."
+  (should (equal (coq-eglot-servers-label "/home/u/.opam/rocq-9.2/bin/rocq")
                  "rocq-9.2"))
-  (should (equal (coq-eglot-twin--server-label "/p/proj/_opam/bin/rocq-lsp")
-                 "proj"))
-  (should (equal (coq-eglot-twin--server-label "/usr/bin/coq-lsp") "coq-lsp"))
-  (should (equal (coq-eglot-twin--server-label "coq-lsp") "coq-lsp")))
+  (should (equal (coq-eglot-servers-label "/p/proj/_opam/bin/rocq") "proj"))
+  (should (equal (coq-eglot-servers-label "/usr/bin/coqtop") "coqtop"))
+  (should (equal (coq-eglot-servers-label "rocq") "rocq")))
 
-(defun other-opam-switch ()
-  "An opam switch with coq-lsp, rocq-9.0 or rocq-9.2, not the current one.
-Nil if there is none."
-  (let ((current (file-name-nondirectory
-                  (directory-file-name
-                   (file-name-directory
-                    (directory-file-name
-                     (file-name-directory
-                      (executable-find
-                       (car (coq-eglot-lsp-server-command))))))))))
-    (seq-find (lambda (switch)
-                (and (not (equal switch current))
-                     (ignore-errors (coq-eglot-twin--switch-server switch))))
-              '("rocq-9.2" "rocq-9.0"))))
-
-(ert-deftest coq-eglot-twin-opam-switch ()
-  "Paired with an opam switch, the twin has the server of this switch,
-the other buffer keeps the one of the current switch.  The twin must be
-in another project: compile/ has a _CoqProject."
+(ert-deftest coq-eglot-twin-other-rocq ()
+  "A twin in another project checked by another Rocq: the Rocq of its
+project changes, the other buffer keeps its server.  compile/ has a
+_CoqProject, eglot_test.v is in another project."
   (skip-unless (executable-find "opam"))
   (let ((twin nil))
     (with-test-file
-      (let ((switch (other-opam-switch))
-            (program (car (coq-eglot-lsp-server-command))))
-        (skip-unless switch)
+      (let ((rocq (other-rocq))
+            (program (coq-eglot-lsp--program-file
+                      (car (coq-eglot-lsp-server-command)))))
+        (skip-unless rocq)
         (unwind-protect
             (progn
               (setq twin (find-file-noselect
                           (expand-file-name "eglot_compile_c.v"
                                             compile-directory)))
-              ;; like C-u M-x coq-eglot-twin-pair
-              (let ((current-prefix-arg '(4)))
-                (coq-eglot-twin-pair twin switch))
+              (coq-eglot-twin-pair twin)
+              (coq-eglot-twin-set-rocq rocq)
               (with-current-buffer twin
+                (should (equal (coq-eglot-lsp-project-rocq
+                                (cons 'transient compile-directory))
+                               rocq))
+                (should-not coq-eglot-lsp-own-rocq)
                 ;; its server connects without waiting
                 (should (wait-until #'coq-eglot-lsp-current-server 10))
-                (should (equal coq-eglot-server-program
-                               (coq-eglot-twin--switch-server switch)))
-                (should (string-match-p
-                         (format "/%s/" (regexp-quote switch))
-                         (car (process-command
-                               (jsonrpc--process (eglot-current-server))))))
-                (should (string-search (format "[%s]" switch)
-                                       (coq-eglot--lighter)))
+                (should (equal (server-program) (server-of rocq)))
+                (should (string-search
+                         (format "[%s]" (coq-eglot-servers-label rocq))
+                         (coq-eglot--lighter)))
                 (run #'coq-eglot-process-buffer)
                 (should (string-match-p
-                         (format "/%s/lib/" (regexp-quote switch))
+                         (format "/%s/lib/"
+                                 (regexp-quote
+                                  (coq-eglot-servers-label rocq)))
                          (car (lsp-query
                                (point-max)
                                "Locate Library Corelib.Init.Prelude.")))))
               ;; the other buffer keeps its server
-              (should (equal (executable-find
-                              (car (process-command
-                                    (jsonrpc--process (eglot-current-server)))))
-                             (executable-find program)))
-              (should (string-search
-                       (format "[%s]" (coq-eglot-twin--server-label
-                                       (executable-find program)))
-                       (coq-eglot--lighter)))
+              (should (wait-until #'coq-eglot-lsp-current-server 10))
+              (should (equal (server-program) program))
               (should-not (eq (eglot-current-server)
                               (with-current-buffer twin (eglot-current-server))))
-              ;; unpaired, the twin keeps its server, the label goes
+              ;; unpaired, the project of the twin keeps its Rocq
               (coq-eglot-twin-unpair)
               (with-current-buffer twin
-                (should (equal coq-eglot-server-program
-                               (coq-eglot-twin--switch-server switch)))
+                (should (equal (coq-eglot-lsp-rocq) rocq))
                 (should-not (string-search "[" (coq-eglot--lighter)))))
+          (coq-eglot-lsp-set-project-rocq (cons 'transient compile-directory)
+                                          nil)
           (when (buffer-live-p twin)
             (with-current-buffer twin
               ;; the next tests of compile/ use the current switch
@@ -441,6 +421,59 @@ checked their version.  Inside, the end of the last paired sentence."
     (should (= (coq-eglot-twin-position (search-position "Check 2."))
                (search-position "Check 20." twin)))))
 
+(defun start-position (string &optional buffer)
+  "Position of the first STRING in BUFFER."
+  (- (search-position string buffer) (length string)))
+
+(ert-deftest coq-eglot-twin-next-difference ()
+  "From zone to zone, the twin in its window too.  A zone empty on one
+side begins at the next sentence, or at the end of the last one."
+  (with-twin-texts "Check 1. Check 2. Check 3. Check 4. Check 6."
+      "Check 1. Check 20. Check 3. Check 5. Check 4."
+    (should (equal (coq-eglot-twin--zone-starts) '((1 . 1) (3 . 3) (4 . 5))))
+    (should (equal (coq-eglot-twin--difference 3 (point-min) twin)
+                   (cons (search-position "Check 4." twin)
+                         (start-position "Check 6."))))
+    (let ((coq-eglot-mode t)
+          (window (split-window)))
+      (unwind-protect
+          (progn
+            (set-window-buffer window twin)
+            (goto-char (point-min))
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should (= (window-point window) (start-position "Check 20." twin)))
+            ;; the twin has more: before the next sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 4.")))
+            (should (= (window-point window) (start-position "Check 5." twin)))
+            ;; the twin has less: at the end of its last sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 6.")))
+            (should (= (window-point window) (search-position "Check 4." twin)))
+            (should-error (coq-eglot-twin-next-difference) :type 'user-error)
+            (should (= (point) (start-position "Check 6.")))
+            ;; backward, from inside a zone to its beginning
+            (goto-char (point-max))
+            (coq-eglot-twin-previous-difference 2)
+            (should (= (point) (start-position "Check 4.")))
+            (goto-char (search-position "Check 2"))
+            (coq-eglot-twin-previous-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should-error (coq-eglot-twin-previous-difference)
+                          :type 'user-error))
+        (delete-window window))))
+  ;; the keys
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t n")
+              #'coq-eglot-twin-next-difference))
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t p")
+              #'coq-eglot-twin-previous-difference))
+  ;; no difference
+  (with-twin-texts "Check 1." "Check  1."
+    (let ((coq-eglot-mode t))
+      (should-not (coq-eglot-twin--zone-starts))
+      (should-error (coq-eglot-twin-next-difference) :type 'user-error))))
+
 (ert-deftest coq-eglot-twin-highlight ()
   "The diverging sentences of both twins are highlighted, contiguous
 ones together, and updated when idle after a change."
@@ -518,6 +551,43 @@ ones together, and updated when idle after a change."
       (should (equal (highlighted twin) '("Check 20. Check 30.")))
       (coq-eglot-twin--stop-alignment twin)
       (should-not (highlighted twin)))))
+
+(ert-deftest coq-eglot-twin-toggle-highlight ()
+  "Turned off, the differences are neither shown nor updated after a
+change.  Turned on again, they are shown as they are now."
+  (with-twin-texts "Check 1. Check 2. Check 3." "Check 1. Check 20. Check 3."
+    (let ((coq-eglot-twin-highlight-differences t))
+      (cl-flet ((highlighted (buffer)
+                  (with-current-buffer buffer
+                    (sort (mapcar (lambda (overlay)
+                                    (buffer-substring (overlay-start overlay)
+                                                      (overlay-end overlay)))
+                                  (seq-filter
+                                   (lambda (overlay)
+                                     (overlay-get overlay 'coq-eglot-twin))
+                                   (overlays-in (point-min) (point-max))))
+                          #'string<))))
+        (coq-eglot-twin--highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (coq-eglot-twin-toggle-highlight)
+        (should-not coq-eglot-twin-highlight-differences)
+        (should-not (highlighted (current-buffer)))
+        (should-not (highlighted twin))
+        (should-not coq-eglot-twin--overlays)
+        ;; editing: no update
+        (with-current-buffer twin
+          (add-hook 'after-change-functions #'coq-eglot-twin--after-change nil t)
+          (goto-char (point-max))
+          (insert " Check 4."))
+        (should-not (coq-eglot-twin--twins-highlight-timer coq-eglot-twin--twins))
+        (coq-eglot-twin--highlight)
+        (should-not (highlighted twin))
+        ;; on again, with the change
+        (coq-eglot-twin-toggle-highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (should (equal (highlighted twin) '("Check 20." "Check 4.")))
+        (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t d")
+                    #'coq-eglot-twin-toggle-highlight))))))
 
 (ert-deftest coq-eglot-twin-refine-comments ()
   "The words of the comments and the blanks are not compared."
@@ -863,6 +933,18 @@ twins are highlighted; not while they are at other positions."
         (should-not (twin-differences twin-response)))
       (should (member '("1" . coq-eglot-twin-refine-added)
                       (twin-differences goals)))
+      ;; turned off and on again, from the goals buffer
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t d")))
+                  #'coq-eglot-twin-toggle-compare-outputs))
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t n")))
+                  #'coq-eglot-twin-next-difference))
+      (let ((coq-eglot-twin-compare-outputs t))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should-not (twin-differences goals))
+        (should-not (twin-differences twin-goals))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should (member '("1" . coq-eglot-twin-refine-added)
+                        (twin-differences goals))))
       ;; not compared when the positions do not correspond
       (let ((coq-eglot-twin-synchronize nil))
         (run #'coq-eglot-retract-buffer)
@@ -889,11 +971,7 @@ twins are highlighted; not while they are at other positions."
       (should-not (coq-eglot-checking-p))
       (should (= (coq-eglot-position) (search-position "1 = 1.\nProof.")))
       ;; the sentence that failed
-      (should (cl-some (lambda (overlay)
-                         (equal (buffer-substring (overlay-start overlay)
-                                                  (overlay-end overlay))
-                                "exact 0."))
-                       coq-eglot--error-overlays))
+      (should (equal (error-sentence-text) "exact 0."))
       ;; its window shows the error
       (should (<= (- (search-position "exact 0.") (length "exact 0."))
                   (window-point (get-buffer-window twin))
@@ -915,11 +993,7 @@ twins are highlighted; not while they are at other positions."
     (run #'coq-eglot-process-buffer)
     (wait-for-twins)
     (should-not (coq-eglot-checking-p))
-    (should (cl-some (lambda (overlay)
-                       (equal (buffer-substring (overlay-start overlay)
-                                                (overlay-end overlay))
-                              "exact 0."))
-                     coq-eglot--error-overlays))
+    (should (equal (error-sentence-text) "exact 0."))
     (should-not (with-current-buffer twin (coq-eglot-checking-p)))
     (should (= (with-current-buffer twin (coq-eglot-position))
                (coq-eglot-twin-position (coq-eglot-position))))))
@@ -938,11 +1012,7 @@ twins are highlighted; not while they are at other positions."
       (should (= (coq-eglot-position) before-first-error))
       (should (= (with-current-buffer twin (coq-eglot-position))
                  (coq-eglot-twin-position before-first-error))))
-    (should (cl-some (lambda (overlay)
-                       (equal (buffer-substring (overlay-start overlay)
-                                                (overlay-end overlay))
-                              "exact 0."))
-                     coq-eglot--error-overlays))))
+    (should (equal (error-sentence-text) "exact 0."))))
 
 (ert-deftest coq-eglot-twin-pair-errors ()
   "A buffer has at most one twin, and it is not itself."

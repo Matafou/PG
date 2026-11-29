@@ -57,6 +57,8 @@
 ;; - coq-eglot-output.el: the buffers of the goals and messages, and
 ;;   their windows.
 ;; - coq-eglot-ui.el: the faces, the mode line and the menu.
+;; - coq-eglot-servers.el: the Rocq checking a project, chosen among
+;;   the installations found (opam switches, exec-path, executables).
 ;; - coq-eglot-twin.el: the two Rocq mode, an extension, see the section
 ;;   "Interface of the extensions".
 ;;
@@ -401,14 +403,15 @@ Point is at the error, see `coq-eglot--highlight-error'.")
 
 (defun coq-eglot--highlight-error (start end)
   "Highlight the sentence between START and END, which failed.
-Like Proof General: the sentence with `proof-boring-face', the location
-of the error, if known, with `proof-warning-face'.  Move point to the
-error.  Run `coq-eglot-error-hook'."
+Like Proof General: the sentence with `proof-boring-face', and the
+location of the error, if known, with `coq-error-location-face' too.
+Move point to the error.  Run `coq-eglot-error-hook'."
   (coq-eglot--clear-error)
   (coq-eglot--error-overlay start end 'proof-boring-face 0)
   (let ((range (coq-eglot-session-error-range start end)))
     (when range
-      (coq-eglot--error-overlay (car range) (cdr range) 'proof-warning-face 1))
+      (coq-eglot--error-overlay (car range) (cdr range)
+                                'coq-error-location-face 1))
     (goto-char (if range (car range) start)))
   (when coq-eglot-error-highlight-duration
     (setq coq-eglot--error-timer
@@ -431,6 +434,7 @@ active script buffer."
   (setq coq-query-function #'coq-eglot-run-query)
   (setq coq-query-result-function #'coq-eglot-query-result)
   (setq coq-ask-printing-width-function #'coq-eglot-ask-printing-width)
+  (setq-local proof-output-windows-function #'coq-eglot--output-windows)
   (setq coq-set-flag-function #'coq-eglot-set-flag)
   (setq coq-set-search-blacklist-function #'coq-eglot-set-search-blacklist))
 
@@ -445,9 +449,37 @@ active script buffer."
   (add-hook 'window-size-change-functions
             #'coq-eglot--schedule-width-refresh nil t))
 
+(defvar coq-eglot--quoted-keywords nil
+  "The compiled `coq-goals-font-lock-keywords', for the quoted terms.
+See `coq-eglot--fontify-quoted'.")
+
+(defun coq-eglot--fontify-quoted (limit)
+  "Highlight the terms quoted in the messages, from point to LIMIT.
+Like the goals, see `coq-goals-font-lock-keywords'.  A font-lock
+matcher that highlights the quoted terms itself and matches nothing."
+  (unless coq-eglot--quoted-keywords
+    (setq coq-eglot--quoted-keywords
+          (font-lock-compile-keywords coq-goals-font-lock-keywords)))
+  ;; from the opening quote if point is inside a quoted term
+  (when (cl-oddp (how-many "\"" (point-min) (point)))
+    (search-backward "\""))
+  (while (re-search-forward "\"\\([^\"]*\\)\"" limit t)
+    (let ((end (match-end 0))
+          (font-lock-keywords coq-eglot--quoted-keywords))
+      (font-lock-fontify-keywords-region (match-beginning 1) (match-end 1))
+      (goto-char end)))
+  nil)
+
+(defvar coq-eglot--response-font-lock-keywords
+  (append coq-response-font-lock-keywords '(coq-eglot--fontify-quoted))
+  "Highlighting of the response buffer.
+Like in Proof General, see `coq-response-font-lock-keywords', but the
+quoted terms are highlighted like the goals, not as strings.")
+
 (define-derived-mode coq-eglot-response-mode coq-eglot-output-mode "Coq Response"
   "Major mode for the messages of the Eglot backend of Coq."
-  (setq-local font-lock-defaults '(coq-response-font-lock-keywords)))
+  ;; keywords only: the quoted terms are not strings
+  (setq-local font-lock-defaults '(coq-eglot--response-font-lock-keywords t)))
 
 (defun coq-eglot-layout-windows ()
   "Display the goals and response windows again, like in Proof General.
@@ -838,8 +870,9 @@ See `coq-eglot-detailed-goals'.  Without asking the server again."
            (if coq-eglot-detailed-goals "detailed" "like Coq")))
 
 (defun coq-eglot--format-messages (messages)
-  "Format MESSAGES of a sentence, a list of `coq-eglot-lsp-message'."
-  (mapconcat #'coq-eglot-lsp-message-text messages "\n"))
+  "Format MESSAGES of a sentence, a list of `coq-eglot-lsp-message'.
+See `coq-eglot-lsp-message-string'."
+  (mapconcat #'coq-eglot-lsp-message-string messages "\n"))
 
 (defvar coq-eglot-output-hook nil
   "Hook run in a script buffer when it displayed its goals or messages.
@@ -1126,10 +1159,14 @@ Only the goals if GOALS-ONLY."
   (coq-eglot--show-answer-enriched answer goals-only))
 
 (defun coq-eglot--show-error (text &optional scripted)
-  "Display error TEXT in the response buffer.
-With SCRIPTED, the error comes from scripting at the proof position."
+  "Display error TEXT in the response buffer, after \"Error: \".
+Only \"Error:\" has `proof-error-face', TEXT is highlighted like the
+other messages, like in Proof General.  With SCRIPTED, the error comes
+from scripting at the proof position."
   ;; not face: font-lock would remove it
-  (coq-eglot--show-response (propertize text 'font-lock-face 'error) scripted))
+  (coq-eglot--show-response
+   (concat (propertize "Error:" 'font-lock-face 'proof-error-face) " " text)
+   scripted))
 
 (defun coq-eglot--goals-at-position (&optional ask goals-only)
   "Display the goals and messages at the proof position, without waiting.
@@ -1501,7 +1538,7 @@ See `coq-eglot--advance-done'.  Stop at the first error."
              (coq-eglot--trace-check start (car bounds) nil))
            (coq-eglot--fail (car bounds) (cdr bounds)
                             (or (and answer (coq-eglot-lsp-answer-error answer))
-                                "Error.")
+                                "No message.")
                             answer before)))))
      ;; an error the diagnostics did not report
      ((and bounds (coq-eglot-lsp-answer-error answer))
@@ -2048,8 +2085,10 @@ ignored.  The query is a request of the session, see
              (`(failure . ,failure)
               ;; cancelled by an edition or a new check: nothing to tell
               (unless (coq-eglot-lsp-failure-cancelled failure)
+                ;; the errors of Coq come after "Coq: "
                 (coq-eglot--show-error
-                 (coq-eglot-lsp-failure-message failure)))))))
+                 (string-remove-prefix
+                  "Coq: " (coq-eglot-lsp-failure-message failure))))))))
        (lambda (done)
          ;; in the last processed sentence: the state after it
          (coq-eglot-lsp-query-async
@@ -2130,6 +2169,52 @@ non-nil otherwise."
    ((< target (coq-eglot-position)) (coq-eglot--retract target) t)
    ((> target (coq-eglot-position)) (coq-eglot--go target) t)
    (t t)))
+
+(defvar coq-eglot-server-changed-hook nil
+  "Hook run in a script buffer when its server changed.
+Another Rocq, or the same in a server of its own, see
+`coq-eglot-change-server'.")
+
+(defun coq-eglot-change-server (change)
+  "Call CHANGE to give the current script buffer another server.
+CHANGE is a function without arguments.  First stop what the server
+does for the buffer, without stopping the server, which may check other
+buffers: the proof position goes back to the beginning.  Then connect
+to the new server, without waiting.  Run
+`coq-eglot-server-changed-hook'."
+  (coq-eglot--forget-checks (list (current-buffer)))
+  (coq-eglot-lsp-detach)
+  (coq-eglot--set-position nil nil)
+  (coq-eglot--clear-error)
+  (when (coq-eglot--displays-p)
+    (coq-eglot--show-goals nil)
+    (coq-eglot--show-response ""))
+  (funcall change)
+  (coq-eglot-lsp-connect)
+  (run-hooks 'coq-eglot-server-changed-hook))
+
+(defun coq-eglot-stop-server-of-buffers (buffers change)
+  "Stop the server of the script BUFFERS, sharing it, then call CHANGE.
+CHANGE is a function without arguments, giving them another server.
+Their proof positions go back to the beginning, like with
+`coq-eglot-exit', and their next commands start the new server.  Run
+`coq-eglot-server-changed-hook' in each one."
+  (when buffers
+    (let ((stopped (with-current-buffer (car buffers)
+                     (coq-eglot-lsp-shutdown))))
+      (setq buffers (seq-uniq (append buffers stopped)))
+      (funcall change)
+      (coq-eglot--forget-checks buffers)
+      (dolist (buffer buffers)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (when coq-eglot-mode
+              (coq-eglot--set-position nil nil)
+              (coq-eglot--clear-error)
+              (when (coq-eglot--displays-p)
+                (coq-eglot--show-goals nil)
+                (coq-eglot--show-response ""))
+              (run-hooks 'coq-eglot-server-changed-hook))))))))
 
 (defun coq-eglot-retarget-proof-position (target)
   "Make TARGET the destination of the current script buffer.
@@ -2214,8 +2299,17 @@ messages windows are laid out."
 
 ;;; Mode
 
+(defvar-keymap coq-eglot-twin-prefix-map
+  :doc "Keys of twins, under C-c C-t, see `coq-eglot-twin-pair'.
+With `repeat-mode', n and p alone repeat."
+  :repeat (:exit (coq-eglot-twin-toggle-highlight))
+  "n" #'coq-eglot-twin-next-difference
+  "p" #'coq-eglot-twin-previous-difference
+  "d" #'coq-eglot-twin-toggle-highlight)
+
 (defvar-keymap coq-eglot-mode-map
-  :doc "Keymap of the Eglot backend of Coq, same keys as Proof General."
+  :doc "Keymap of the Eglot backend of Coq, same keys as Proof General.
+And C-c C-t for twins, `coq-eglot-twin-prefix-map'."
   "C-c C-n" #'coq-eglot-assert-next-command
   "C-c C-u" #'coq-eglot-undo-last-command
   "C-c RET" #'coq-eglot-goto-point
@@ -2228,10 +2322,22 @@ messages windows are laid out."
   "C-c C-l" #'coq-eglot-layout-windows
   "C-c C-o" #'coq-eglot-display-some-buffers
   "C-c C-." #'coq-eglot-goto-end-of-locked
-  "C-c C-v" #'coq-eglot-query)
+  "C-c C-v" #'coq-eglot-query
+  "C-c C-t" coq-eglot-twin-prefix-map)
 
 ;; like in Proof General, in the goals buffer only
 (coq-hyps-define-keys coq-eglot-goals-mode-map)
+
+(defvar-keymap coq-eglot-twin-output-prefix-map
+  :doc "Keys of twins in the goals and response buffers, under C-c C-t.
+Those of the script buffers, `coq-eglot-twin-prefix-map', but d turns
+the highlighting of the differences of the goals and messages on or off."
+  :parent coq-eglot-twin-prefix-map
+  "d" #'coq-eglot-twin-toggle-compare-outputs)
+
+(keymap-set coq-eglot-goals-mode-map "C-c C-t" coq-eglot-twin-output-prefix-map)
+(keymap-set coq-eglot-response-mode-map "C-c C-t"
+            coq-eglot-twin-output-prefix-map)
 
 (easy-menu-define coq-eglot-menu coq-eglot-mode-map
   "Menu of the Eglot backend of Coq."
@@ -2307,6 +2413,7 @@ buffer is set up, after the configuration of the user."
         (setq coq-set-search-blacklist-function #'coq-eglot-set-search-blacklist)
         (setq coq-show-at-point-function #'coq-eglot-show-at-point)
         (setq coq-processed-end-function #'coq-eglot-position)
+        (setq-local proof-output-windows-function #'coq-eglot--output-windows)
         (add-hook 'project-find-functions #'coq-eglot-lsp-project nil t)
         (add-hook 'eglot-managed-mode-hook #'coq-eglot--setup-eldoc nil t)
         (add-hook 'eglot-managed-mode-hook #'coq-eglot-lsp-check-load-path nil t)
@@ -2324,6 +2431,7 @@ buffer is set up, after the configuration of the user."
     (kill-local-variable 'coq-set-search-blacklist-function)
     (kill-local-variable 'coq-show-at-point-function)
     (kill-local-variable 'coq-processed-end-function)
+    (kill-local-variable 'proof-output-windows-function)
     (remove-hook 'project-find-functions #'coq-eglot-lsp-project t)
     (remove-hook 'eglot-managed-mode-hook #'coq-eglot--setup-eldoc t)
     (remove-hook 'eglot-managed-mode-hook #'coq-eglot-session-reset t)
@@ -2346,8 +2454,17 @@ buffer is set up, after the configuration of the user."
 (autoload 'coq-eglot-twin-pair "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-unpair "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-layout "coq-eglot-twin" nil t)
-(autoload 'coq-eglot-twin-set-opam-switch "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-set-rocq "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-toggle-two-servers "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-set-rocq "coq-eglot-servers" nil t)
+(autoload 'coq-eglot-servers-rescan "coq-eglot-servers" nil t)
+(autoload 'coq-eglot-servers-menu "coq-eglot-servers")
+(autoload 'coq-eglot-servers-read "coq-eglot-servers")
 (autoload 'coq-eglot-twin-goto-twin-position "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-next-difference "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-previous-difference "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-toggle-highlight "coq-eglot-twin" nil t)
+(autoload 'coq-eglot-twin-toggle-compare-outputs "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-toggle-synchronize "coq-eglot-twin" nil t)
 (autoload 'coq-eglot-twin-swap-reference "coq-eglot-twin" nil t)
 
