@@ -291,12 +291,35 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
      ["Go to Twin Position" coq-eglot-twin-goto-twin-position
       :active coq-eglot--twin
       :help "The same place in the twin, after aligning their sentences"]
+     ["Next Difference" coq-eglot-twin-next-difference
+      :active coq-eglot--twin
+      :help "The next zone differing from the twin, also in the twin"]
+     ["Previous Difference" coq-eglot-twin-previous-difference
+      :active coq-eglot--twin
+      :help "The previous zone differing from the twin, also in the twin"]
+     ["Highlight Differences" coq-eglot-twin-toggle-highlight
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-highlight-differences)
+      :help "Show the zones differing from the twin, off to edit without them"]
+     ["Highlight Output Differences" coq-eglot-twin-toggle-compare-outputs
+      :style toggle
+      :selected (bound-and-true-p coq-eglot-twin-compare-outputs)
+      :help "Show the differences of the goals and messages of the twins"]
      ["Swap Reference" coq-eglot-twin-swap-reference
       :active coq-eglot--twin
       :help "The differences of the other twin are shown as removed"]
      ["Synchronize Proof Positions" coq-eglot-twin-toggle-synchronize
       :style toggle :selected (bound-and-true-p coq-eglot-twin-synchronize)
       :help "The proof position of a twin follows the one of the other"]
+     ["Synchronize Here" coq-eglot-twin-synchronize-here
+      :active coq-eglot--twin
+      :help "The proof positions of the twins correspond: anchor them, \
+then synchronize"]
+     ["Remove Anchor" coq-eglot-twin-remove-anchor
+      :active coq-eglot--twin
+      :help "Remove the anchor nearest to point"]
+     ["Remove All Anchors" coq-eglot-twin-remove-all-anchors
+      :active coq-eglot--twin]
      ("Rocq of the Twin" :filter coq-eglot-twin--rocq-menu
       :active coq-eglot--twin
       :help "The Rocq checking the twin, the buffer with its own goals")

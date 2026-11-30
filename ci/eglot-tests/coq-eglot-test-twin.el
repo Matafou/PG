@@ -346,7 +346,15 @@ Definition s := \"a (* not a comment *) . string\"." ""
   ;; too many differences in the middle: only the beginning and end
   (should (equal (pg-lcs-common-subsequence
                   [s a b c e] [s x y z a e] 2)
-                 '((0 . 0) (4 . 5)))))
+                 '((0 . 0) (4 . 5))))
+  ;; no pair crosses a cut: after a in the first, after b in the second
+  (should (equal (pg-lcs-common-subsequence [a b c] [a b c] nil '((1 . 2)))
+                 '((0 . 0) (2 . 2))))
+  ;; the runs between the pairs, split by the cuts
+  (should (equal (pg-lcs-segments '((0 . 0) (2 . 2)) 3 3 '((1 . 2)))
+                 '(((1 . 1) . (1 . 2)) ((1 . 2) . (2 . 2)))))
+  (should (equal (pg-lcs-gaps '((0 . 0) (2 . 2)) 3 3 '((1 . 2)))
+                 '((nil . (1 . 2)) ((1 . 2) . nil)))))
 
 (ert-deftest coq-eglot-twin-alignment ()
   "Sentences differing by comments and blanks only are paired, the
@@ -420,6 +428,122 @@ checked their version.  Inside, the end of the last paired sentence."
   (with-twin-texts "Check 1. Check 2." "Check 1. Check 20."
     (should (= (coq-eglot-twin-position (search-position "Check 2."))
                (search-position "Check 20." twin)))))
+
+(defun anchor-marks (&optional buffer)
+  "The texts of the marks of the anchors in BUFFER."
+  (with-current-buffer (or buffer (current-buffer))
+    (sort (mapcar (lambda (overlay) (overlay-get overlay 'before-string))
+                  coq-eglot-twin--anchor-overlays)
+          #'string<)))
+
+(ert-deftest coq-eglot-twin-anchors ()
+  "An anchor joins two sentence boundaries: their positions correspond,
+no pair crosses it.  A newer anchor removes those it crosses."
+  (with-twin-texts "Check 1. Check 2. Check 3." "Check 1. Check 2. Check 3."
+    (let ((twins coq-eglot-twin--twins))
+      (should (equal (coq-eglot-twin--zones) nil))
+      ;; after Check 1. here, after Check 2. in the twin
+      (should (= (coq-eglot-twin-add-anchor
+                  (current-buffer) (search-position "Check 1.")
+                  (search-position "Check 2." twin))
+                 0))
+      (should (= (coq-eglot-twin-position (search-position "Check 1."))
+                 (search-position "Check 2." twin)))
+      (should (= (coq-eglot-twin-position (search-position "Check 2." twin) twin)
+                 (search-position "Check 1.")))
+      ;; Check 2. is no longer paired: one side of the anchor each
+      (should (equal (coq-eglot-twin--zones) '((nil . (1 . 2)) ((1 . 2) . nil))))
+      (should (= (coq-eglot-twin-position (search-position "Check 2."))
+                 (search-position "Check 2." twin)))
+      (should (= (coq-eglot-twin-position (search-position "Check 3."))
+                 (search-position "Check 3." twin)))
+      (should (equal (anchor-marks) '(" ⚓1")))
+      (should (equal (anchor-marks twin) '(" ⚓1")))
+      ;; the same from the twin, its THIS and OTHER swapped
+      (should (equal (coq-eglot-twin--zones twin)
+                     '(((1 . 2) . nil) (nil . (1 . 2)))))
+      ;; text inserted at the anchor goes after it
+      (goto-char (search-position "Check 1."))
+      (insert " Check 10.")
+      (should (= (coq-eglot-twin-position (search-position "Check 1."))
+                 (search-position "Check 2." twin)))
+      (delete-region (search-position "Check 1.") (search-position "Check 10."))
+      ;; a crossing anchor, after Check 2. here and Check 1. in the twin
+      (should (= (coq-eglot-twin-add-anchor
+                  twin (search-position "Check 1." twin)
+                  (search-position "Check 2."))
+                 1))
+      (should (= (length (coq-eglot-twin--twins-anchors twins)) 1))
+      (should (equal (anchor-marks) '(" ⚓2")))
+      (should (= (coq-eglot-twin-position (search-position "Check 2."))
+                 (search-position "Check 1." twin)))
+      ;; removed: aligned as before
+      (goto-char (search-position "Check 3."))
+      (coq-eglot-twin-remove-anchor)
+      (should-not (coq-eglot-twin--twins-anchors twins))
+      (should (equal (anchor-marks) nil))
+      (should (equal (anchor-marks twin) nil))
+      (should (equal (coq-eglot-twin--zones) nil))
+      ;; at the beginning of a buffer
+      (coq-eglot-twin-add-anchor (current-buffer) (point-min)
+                                 (search-position "Check 1." twin))
+      (should (= (coq-eglot-twin-position (point-min))
+                 (search-position "Check 1." twin)))
+      (coq-eglot-twin-remove-all-anchors)
+      (should-not (coq-eglot-twin--twins-anchors twins)))))
+
+(defun start-position (string &optional buffer)
+  "Position of the first STRING in BUFFER."
+  (- (search-position string buffer) (length string)))
+
+(ert-deftest coq-eglot-twin-next-difference ()
+  "From zone to zone, the twin in its window too.  A zone empty on one
+side begins at the next sentence, or at the end of the last one."
+  (with-twin-texts "Check 1. Check 2. Check 3. Check 4. Check 6."
+      "Check 1. Check 20. Check 3. Check 5. Check 4."
+    (should (equal (coq-eglot-twin--zone-starts) '((1 . 1) (3 . 3) (4 . 5))))
+    (should (equal (coq-eglot-twin--difference 3 (point-min) twin)
+                   (cons (search-position "Check 4." twin)
+                         (start-position "Check 6."))))
+    (let ((coq-eglot-mode t)
+          (window (split-window)))
+      (unwind-protect
+          (progn
+            (set-window-buffer window twin)
+            (goto-char (point-min))
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should (= (window-point window) (start-position "Check 20." twin)))
+            ;; the twin has more: before the next sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 4.")))
+            (should (= (window-point window) (start-position "Check 5." twin)))
+            ;; the twin has less: at the end of its last sentence
+            (coq-eglot-twin-next-difference)
+            (should (= (point) (start-position "Check 6.")))
+            (should (= (window-point window) (search-position "Check 4." twin)))
+            (should-error (coq-eglot-twin-next-difference) :type 'user-error)
+            (should (= (point) (start-position "Check 6.")))
+            ;; backward, from inside a zone to its beginning
+            (goto-char (point-max))
+            (coq-eglot-twin-previous-difference 2)
+            (should (= (point) (start-position "Check 4.")))
+            (goto-char (search-position "Check 2"))
+            (coq-eglot-twin-previous-difference)
+            (should (= (point) (start-position "Check 2.")))
+            (should-error (coq-eglot-twin-previous-difference)
+                          :type 'user-error))
+        (delete-window window))))
+  ;; the keys
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t n")
+              #'coq-eglot-twin-next-difference))
+  (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t p")
+              #'coq-eglot-twin-previous-difference))
+  ;; no difference
+  (with-twin-texts "Check 1." "Check  1."
+    (let ((coq-eglot-mode t))
+      (should-not (coq-eglot-twin--zone-starts))
+      (should-error (coq-eglot-twin-next-difference) :type 'user-error))))
 
 (ert-deftest coq-eglot-twin-highlight ()
   "The diverging sentences of both twins are highlighted, contiguous
@@ -498,6 +622,43 @@ ones together, and updated when idle after a change."
       (should (equal (highlighted twin) '("Check 20. Check 30.")))
       (coq-eglot-twin--stop-alignment twin)
       (should-not (highlighted twin)))))
+
+(ert-deftest coq-eglot-twin-toggle-highlight ()
+  "Turned off, the differences are neither shown nor updated after a
+change.  Turned on again, they are shown as they are now."
+  (with-twin-texts "Check 1. Check 2. Check 3." "Check 1. Check 20. Check 3."
+    (let ((coq-eglot-twin-highlight-differences t))
+      (cl-flet ((highlighted (buffer)
+                  (with-current-buffer buffer
+                    (sort (mapcar (lambda (overlay)
+                                    (buffer-substring (overlay-start overlay)
+                                                      (overlay-end overlay)))
+                                  (seq-filter
+                                   (lambda (overlay)
+                                     (overlay-get overlay 'coq-eglot-twin))
+                                   (overlays-in (point-min) (point-max))))
+                          #'string<))))
+        (coq-eglot-twin--highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (coq-eglot-twin-toggle-highlight)
+        (should-not coq-eglot-twin-highlight-differences)
+        (should-not (highlighted (current-buffer)))
+        (should-not (highlighted twin))
+        (should-not coq-eglot-twin--overlays)
+        ;; editing: no update
+        (with-current-buffer twin
+          (add-hook 'after-change-functions #'coq-eglot-twin--after-change nil t)
+          (goto-char (point-max))
+          (insert " Check 4."))
+        (should-not (coq-eglot-twin--twins-highlight-timer coq-eglot-twin--twins))
+        (coq-eglot-twin--highlight)
+        (should-not (highlighted twin))
+        ;; on again, with the change
+        (coq-eglot-twin-toggle-highlight)
+        (should (equal (highlighted (current-buffer)) '("Check 2.")))
+        (should (equal (highlighted twin) '("Check 20." "Check 4.")))
+        (should (eq (keymap-lookup coq-eglot-mode-map "C-c C-t d")
+                    #'coq-eglot-twin-toggle-highlight))))))
 
 (ert-deftest coq-eglot-twin-refine-comments ()
   "The words of the comments and the blanks are not compared."
@@ -753,6 +914,51 @@ diverging zone.  The leader is the last one with a command."
         (should-not coq-eglot--after-edit-timer)
         (should-not coq-eglot--edited)))))
 
+(ert-deftest coq-eglot-twin-synchronize-here ()
+  "Moved apart, synchronization off, the twins are synchronized at their
+proof positions: an anchor joins them, then the twin follows with it."
+  (with-sync-twins sync-twin-text
+    (setq coq-eglot-twin-synchronize nil)
+    (unwind-protect
+        (progn
+          ;; corresponding already: no anchor
+          (goto-marker "l1")
+          (run #'coq-eglot-goto-point)
+          (with-current-buffer twin
+            (goto-char (search-position "Qed." twin))
+            (run #'coq-eglot-goto-point))
+          (coq-eglot-twin-synchronize-here)
+          (should coq-eglot-twin-synchronize)
+          (should-not (coq-eglot-twin--twins-anchors coq-eglot-twin--twins))
+          (setq coq-eglot-twin-synchronize nil)
+          ;; after Proof. here, after idtac. in the twin
+          (goto-marker "l2 proof")
+          (run #'coq-eglot-goto-point)
+          (with-current-buffer twin
+            (goto-char (search-position "  idtac." twin))
+            (run #'coq-eglot-goto-point))
+          (should (= (twin-position-at "l2 proof")
+                     (search-position "1 = 1.\nProof." twin)))
+          (coq-eglot-twin-synchronize-here)
+          (should coq-eglot-twin-synchronize)
+          (should (= (length (coq-eglot-twin--twins-anchors
+                              coq-eglot-twin--twins))
+                     1))
+          (should (= (twin-position-at "l2 proof")
+                     (search-position "  idtac." twin)))
+          ;; synchronized again, the twin follows to the anchor
+          (goto-marker "l2")
+          (run #'coq-eglot-goto-point)
+          (wait-for-twins)
+          (should (= (with-current-buffer twin (coq-eglot-position))
+                     (twin-position-at "l2")))
+          (goto-marker "l2 proof")
+          (run #'coq-eglot-goto-point)
+          (wait-for-twins)
+          (should (= (with-current-buffer twin (coq-eglot-position))
+                     (search-position "  idtac." twin))))
+      (setq coq-eglot-twin-synchronize t))))
+
 (defun twin-differences (buffer)
   "The texts highlighted as differences in BUFFER, with their faces."
   (with-current-buffer buffer
@@ -843,6 +1049,18 @@ twins are highlighted; not while they are at other positions."
         (should-not (twin-differences twin-response)))
       (should (member '("1" . coq-eglot-twin-refine-added)
                       (twin-differences goals)))
+      ;; turned off and on again, from the goals buffer
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t d")))
+                  #'coq-eglot-twin-toggle-compare-outputs))
+      (should (eq (with-current-buffer goals (key-binding (kbd "C-c C-t n")))
+                  #'coq-eglot-twin-next-difference))
+      (let ((coq-eglot-twin-compare-outputs t))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should-not (twin-differences goals))
+        (should-not (twin-differences twin-goals))
+        (coq-eglot-twin-toggle-compare-outputs)
+        (should (member '("1" . coq-eglot-twin-refine-added)
+                        (twin-differences goals))))
       ;; not compared when the positions do not correspond
       (let ((coq-eglot-twin-synchronize nil))
         (run #'coq-eglot-retract-buffer)
