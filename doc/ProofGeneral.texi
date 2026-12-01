@@ -5865,7 +5865,8 @@ Changing it afterwards has no effect until Emacs is restarted.
 Emacs 29 or later, for its built-in Eglot.
 @item
 coq-lsp 0.2.3 or later, installed with Rocq: next to its program
-@code{rocq} or @code{coqtop} (@pxref{Choosing Rocq with Eglot}).  With
+@code{rocq} or @code{coqtop}, or else in the @code{PATH}
+(@pxref{Choosing Rocq with Eglot}).  With
 an older server, nothing gets processed and a warning is displayed at
 startup.  coq-lsp 0.2.5
 supports Coq 8.20 and Rocq 9.0, 9.1 and 9.2.  The opam package and the
@@ -5885,13 +5886,14 @@ opam pin add coq-lsp "git+https://github.com/rocq-community/rocq-lsp.git#v9.2"
 @subsection Choosing Rocq
 @vindex coq-prog-name
 @vindex coq-eglot-server-args
+@vindex coq-eglot-server-program
 @vindex proof-prog-name-ask
 
 Like with the Proof General backend, an installation of Rocq is
 designated by its program @code{rocq} (or @code{coqtop}), and the
-language server is the @code{rocq-lsp} or @code{coq-lsp} next to it: an
-installation without it cannot be used.  The Rocq of a file is, in this
-order:
+language server is the @code{rocq-lsp} or @code{coq-lsp} next to it, or
+next to the file a link @code{rocq} points to, or else the one found in
+the @code{PATH}.  The Rocq of a file is, in this order:
 @enumerate
 @item
 the one chosen in the menu @samp{Coq > Rocq Version}, for the session;
@@ -5916,7 +5918,15 @@ opam switch selected after visiting a file is taken into account, but
 not one selected later.  The compilation of the required libraries uses
 the programs next to this Rocq.
 
-@code{coq-eglot-server-args} gives other arguments to the server.
+@code{coq-eglot-server-program} sets the server instead, for every
+Rocq, like a development version of coq-lsp; the Rocq still compiles the
+libraries.  @code{coq-eglot-server-args} gives other arguments to the
+server.
+
+The server checks with the Rocq it is built with, not with the program
+@code{rocq}: when the server starts, a warning tells if its version of
+Rocq is not the one of the Rocq of the project, whose compiled libraries
+the server cannot load.
 
 @subsection Interrupting
 @vindex coq-eglot-strong-interrupt

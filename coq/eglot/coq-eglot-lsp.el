@@ -61,12 +61,27 @@ See the comment above for what to check when Eglot changes.")
 
 ;; The Rocq of a buffer designates an installation of Rocq: its program
 ;; rocq (or coqtop), like `coq-prog-name' for Proof General.  The
-;; language server is the rocq-lsp or coq-lsp next to it.
+;; language server is the rocq-lsp or coq-lsp next to it, or else the
+;; one of `exec-path', unless `coq-eglot-server-program' says which one:
+;; see `coq-eglot-lsp-server-program'.  The server checks with the Rocq
+;; it is built with, the libraries are compiled by the Rocq of the
+;; buffer: a warning tells if their versions differ, see
+;; `coq-eglot-lsp--check-rocq-version'.
+
+(defcustom coq-eglot-server-program nil
+  "Program of the Coq language server, or nil to find it.
+If nil, the rocq-lsp or coq-lsp next to the Rocq program, see
+`coq-eglot-lsp-rocq', or else the one found in `exec-path'.  Otherwise,
+this program, like the one of a development version of the server,
+whatever the Rocq: the Rocq still compiles the required libraries.  A
+warning tells if the server is built with another version of Rocq."
+  :type '(choice (const :tag "Next to Rocq, or in exec-path" nil)
+                 (file :tag "Program")))
 
 (defcustom coq-eglot-server-args nil
   "Arguments of the Coq language server, a list of strings.
-Added to those Proof General gives.  The server is the rocq-lsp or
-coq-lsp next to the Rocq program, see `coq-eglot-lsp-rocq'."
+Added to those Proof General gives.  For the server, see
+`coq-eglot-lsp-server-program'."
   :type '(repeat string))
 
 (defconst coq-eglot-lsp--program-names '("rocq-lsp" "coq-lsp")
@@ -84,6 +99,12 @@ even when set by a .dir-locals.el file.")
 (defvar coq-eglot-lsp--starting (make-hash-table :test #'equal)
   "Rocq programs of the servers starting, by project.
 See `coq-eglot-lsp--fix-rocq'.")
+
+(defvar coq-eglot-lsp--server-rocqs (make-hash-table :test #'equal)
+  "Rocq programs of the last servers started, by Eglot project.
+The Rocq compiling the libraries the server loads, see
+`coq-eglot-lsp--check-rocq-version'.  Unlike `coq-eglot-lsp--starting',
+also for a buffer with a server of its own.")
 
 (defvar-local coq-eglot-lsp-own-rocq nil
   "Rocq program of a server of the current buffer alone, or nil.
@@ -198,8 +219,8 @@ It cannot load the libraries compiled for the project.  See
              coq-eglot-lsp-own-rocq
              (ignore-errors (coq-eglot-lsp-default-rocq))))))
 
-(defun coq-eglot-lsp-server-program (rocq)
-  "The language server of the Rocq program ROCQ, or nil.
+(defun coq-eglot-lsp-server-next-to (rocq)
+  "The language server installed with the Rocq program ROCQ, or nil.
 The first of rocq-lsp and coq-lsp in its directory, or else in the
 directory of its true name, like when ROCQ is a link."
   (seq-some (lambda (file)
@@ -211,16 +232,29 @@ directory of its true name, like when ROCQ is a link."
                                        coq-eglot-lsp--program-names)))))
             (list rocq (file-truename rocq))))
 
+(defun coq-eglot-lsp-server-program (rocq)
+  "The language server for the Rocq program ROCQ, or nil.
+The program `coq-eglot-server-program' if set, or else the server
+installed with ROCQ, see `coq-eglot-lsp-server-next-to', or else the
+first rocq-lsp or coq-lsp found in `exec-path'."
+  (if coq-eglot-server-program
+      (executable-find coq-eglot-server-program)
+    (or (coq-eglot-lsp-server-next-to rocq)
+        (seq-some #'executable-find coq-eglot-lsp--program-names))))
+
 (defun coq-eglot-lsp-server-command ()
   "Command line of the server of the current buffer, a list of strings.
-The language server of its Rocq, see `coq-eglot-lsp-rocq' and
+The language server for its Rocq, see `coq-eglot-lsp-rocq' and
 `coq-eglot-lsp-server-program', with `coq-eglot-server-args'.  Signal a
 user error if not found."
   (let ((rocq (coq-eglot-lsp-rocq)))
     (cons (or (coq-eglot-lsp-server-program rocq)
-              (user-error "Coq: no language server (rocq-lsp or coq-lsp) \
-next to %s: install coq-lsp for this Rocq, or choose another one, see \
-`coq-prog-name'" rocq))
+              (if coq-eglot-server-program
+                  (user-error "Coq: language server %s not found, see \
+`coq-eglot-server-program'" coq-eglot-server-program)
+                (user-error "Coq: no language server (rocq-lsp or coq-lsp) \
+next to %s nor in exec-path: install coq-lsp, see \
+`coq-eglot-server-program'" rocq)))
           coq-eglot-server-args)))
 
 (defcustom coq-eglot-server-idle-delay 0.01
@@ -455,19 +489,24 @@ command starts it with the load path of %s."
            (format "coq-use-project-file is nil, but the language server \
 reads the project file of %s anyway." root)))))))
 
-(defun coq-eglot-lsp--contact (&optional _interactive _project)
+(defun coq-eglot-lsp--contact (&optional _interactive project)
   "Eglot contact for Coq: our server class and its command line.
 With the load path of the current buffer, see
 `coq-eglot-lsp-load-path-args': coq-lsp adds it to the one of the
-project file it finds in its root directory, if any.  The project
-argument is unused here: Eglot starts the server in its root, where
-coq-lsp finds the project file.  Without one, no recursive load path is
-guessed: an implicit -R of the root may scan an arbitrarily large tree."
+project file it finds in its root directory, if any.  PROJECT, the
+Eglot project, only tells which Rocq the server is for: Eglot starts
+the server in its root, where coq-lsp finds the project file.  Without
+one, no recursive load path is guessed: an implicit -R of the root may
+scan an arbitrarily large tree."
   (coq-eglot-lsp--ask-rocq)
   (let* ((command (coq-eglot-lsp-server-command))
-         (_ (unless coq-eglot-lsp-own-rocq
-              (puthash (coq-eglot-lsp-project-id) (coq-eglot-lsp-rocq)
-                       coq-eglot-lsp--starting)))
+         (_ (progn
+              (unless coq-eglot-lsp-own-rocq
+                (puthash (coq-eglot-lsp-project-id) (coq-eglot-lsp-rocq)
+                         coq-eglot-lsp--starting))
+              ;; the project of the server, `eglot--project'
+              (puthash (or project (eglot--current-project))
+                       (coq-eglot-lsp-rocq) coq-eglot-lsp--server-rocqs)))
          (buffer-args
           (condition-case err
               (coq-eglot-lsp-load-path-args)
@@ -1677,17 +1716,42 @@ than queued."
   "The live buffer visiting URI, or nil."
   (find-buffer-visiting (coq-eglot-lsp--uri-to-path uri)))
 
+(declare-function coq-eglot-compile-rocq-version "coq-eglot-compile")
+
+(defun coq-eglot-lsp--check-rocq-version (server version)
+  "Warn if SERVER is built with Rocq VERSION, not the one of its Rocq.
+Its Rocq, see `coq-eglot-lsp--server-rocqs', compiles the libraries the
+server loads: they are refused if compiled by another version.  Do
+nothing if a version is unknown."
+  (let* ((rocq (gethash (eglot--project server) coq-eglot-lsp--server-rocqs))
+         (rocq-version (and rocq (fboundp 'coq-eglot-compile-rocq-version)
+                            (coq-eglot-compile-rocq-version rocq))))
+    (when (and (stringp version) rocq-version
+               (not (equal version rocq-version)))
+      (display-warning
+       'coq-eglot
+       (format "The language server %s is built with Rocq %s, but the \
+libraries of the project are compiled by %s, Rocq %s: it cannot load \
+them.  See `coq-eglot-server-program' and `coq-prog-name'."
+               (let ((process (jsonrpc--process server)))
+                 (if (processp process) (car (process-command process))
+                   "of the project"))
+               version rocq rocq-version)))))
+
 (cl-defmethod eglot-handle-notification
-  ((_server coq-eglot-lsp-server) (_method (eql $/coq/serverVersion))
-   &key coq_lsp &allow-other-keys)
-  "Warn if the version COQ_LSP of the server is too old."
+  ((server coq-eglot-lsp-server) (_method (eql $/coq/serverVersion))
+   &key coq_lsp coq &allow-other-keys)
+  "Warn if the version COQ_LSP of the server is too old.
+Or if the version COQ of the Rocq it is built with is not the one of
+its Rocq, see `coq-eglot-lsp--check-rocq-version'."
   (when (and (stringp coq_lsp)
              (version< coq_lsp coq-eglot-lsp-minimal-version))
     (display-warning
      'coq-eglot
      (format "coq-lsp %s is too old for the Eglot backend of Coq, \
 version %s or later is needed."
-             coq_lsp coq-eglot-lsp-minimal-version))))
+             coq_lsp coq-eglot-lsp-minimal-version)))
+  (coq-eglot-lsp--check-rocq-version server coq))
 
 (cl-defmethod eglot-handle-notification :after
   ((_server coq-eglot-lsp-server) (_method (eql window/logMessage))

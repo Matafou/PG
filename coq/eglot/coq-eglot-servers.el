@@ -13,11 +13,11 @@
 ;;
 ;; Which Rocq checks the script buffers: an installation of Rocq is
 ;; designated by its program rocq (or coqtop), like `coq-prog-name' for
-;; Proof General; its language server is next to it, see
-;; `coq-eglot-lsp-server-program'.  The candidates are those of the opam
-;; switches, if opam is installed, the one found in `exec-path', and the
-;; executables designated during the session.  Those without a language
-;; server cannot be chosen.
+;; Proof General; its language server is next to it, or else in
+;; `exec-path', see `coq-eglot-lsp-server-program'.  The candidates are
+;; those of the opam switches, if opam is installed, the one found in
+;; `exec-path', and the executables designated during the session.
+;; Those without any language server cannot be chosen.
 ;;
 ;; The Rocq is a setting of the project, see `coq-eglot-lsp-project':
 ;; all the files of a project are checked by the same Rocq, which
@@ -135,12 +135,18 @@ designated during the session.  Each executable once.  Cached, see
            (length (coq-eglot-servers-candidates))))
 
 (defun coq-eglot-servers-describe (label program)
-  "Name of the Rocq PROGRAM in menus: LABEL and its version."
+  "Name of the Rocq PROGRAM in menus: LABEL and its version.
+And where its language server is, if not next to it nor set by
+`coq-eglot-server-program'."
   (let ((version (coq-eglot-compile-rocq-version program)))
     (concat (if version (format "%s (Rocq %s)" label version) label)
-            (if (coq-eglot-lsp-server-program program)
-                ""
-              ", no language server"))))
+            (cond
+             ((not (coq-eglot-lsp-server-program program))
+              ", no language server")
+             ((or coq-eglot-server-program
+                  (coq-eglot-lsp-server-next-to program))
+              "")
+             (t ", language server of exec-path")))))
 
 (defconst coq-eglot-servers--other "Other executable..."
   "Choice of `coq-eglot-servers-read' asking an executable.")
@@ -149,8 +155,8 @@ designated during the session.  Each executable once.  Cached, see
   "Signal a user error if the Rocq program ROCQ has no language server.
 See `coq-eglot-lsp-server-program'.  Return ROCQ."
   (unless (coq-eglot-lsp-server-program rocq)
-    (user-error "Coq: no language server (rocq-lsp or coq-lsp) next to %s"
-                rocq))
+    (user-error "Coq: no language server (rocq-lsp or coq-lsp) next to %s \
+nor in exec-path, see `coq-eglot-server-program'" rocq))
   rocq)
 
 (defun coq-eglot-servers-read-executable ()
@@ -228,12 +234,13 @@ checked by %s.  Continue? "
 
 (defun coq-eglot-set-rocq (rocq)
   "Check the files of the project of the current buffer with ROCQ.
-ROCQ is a Rocq program, rocq or coqtop, with a language server next to
-it: it designates an installation of Rocq.  The server of the project
-stops, after confirmation if buffers of the project go back to their
-beginning.  For this session: a .dir-locals.el setting `coq-prog-name'
-does not change, ROCQ takes precedence.  A buffer with a server of its
-own, a twin, changes alone, see `coq-eglot-twin-set-rocq'.
+ROCQ is a Rocq program, rocq or coqtop, with a language server, see
+`coq-eglot-lsp-server-program': it designates an installation of Rocq.
+The server of the project stops, after confirmation if buffers of the
+project go back to their beginning.  For this session: a .dir-locals.el
+setting `coq-prog-name' does not change, ROCQ takes precedence.  A
+buffer with a server of its own, a twin, changes alone, see
+`coq-eglot-twin-set-rocq'.
 Interactively, ask among the candidates, see
 `coq-eglot-servers-candidates'."
   (interactive
