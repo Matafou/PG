@@ -188,16 +188,135 @@ then the one of `coq-prog-name' set by the user, then the one of
     (should-not (coq-eglot-lsp-same-rocq-p "sh" nil))
     (should-not (coq-eglot-lsp-same-rocq-p nil "sh"))))
 
+(defun rocq-menu-item (rocq)
+  "The menu item choosing the Rocq program ROCQ, designated alone."
+  (let ((coq-eglot-servers--designated (list rocq)))
+    (car (coq-eglot-servers-menu-items nil #'ignore))))
+
+(defun rocq-menu-item-active-p (item)
+  "Non-nil if the menu ITEM is active."
+  (plist-get (append (seq-drop item 2) nil) :active))
+
 (ert-deftest coq-eglot-servers-without-language-server ()
-  "A Rocq without a language server next to it cannot be chosen: its
-menu item is inactive."
+  "A Rocq without a language server, next to it or in `exec-path', cannot
+be chosen: its menu item is inactive."
   (with-installation '("rocq")
-    (let ((rocq (expand-file-name "rocq" bin)))
+    (let ((rocq (expand-file-name "rocq" bin))
+          (exec-path (list bin))
+          (coq-eglot-server-program nil))
+      (should-not (coq-eglot-lsp-server-program rocq))
       (should-error (coq-eglot-set-rocq rocq) :type 'user-error)
-      (let* ((coq-eglot-servers--designated (list rocq))
-             (item (car (coq-eglot-servers-menu-items nil #'ignore))))
+      (let ((item (rocq-menu-item rocq)))
         (should (string-search "no language server" (aref item 0)))
-        (should-not (plist-get (append (seq-drop item 2) nil) :active))))))
+        (should-not (rocq-menu-item-active-p item))))))
+
+(ert-deftest coq-eglot-servers-language-server-in-exec-path ()
+  "A Rocq without a language server next to it uses the one of
+`exec-path', and its menu item says so."
+  (with-installation '("rocq")
+    (let ((rocq (expand-file-name "rocq" bin))
+          (coq-eglot-server-program nil))
+      (with-installation '("coq-lsp")
+        (let ((exec-path (list bin)))
+          (should (equal (coq-eglot-lsp-server-program rocq)
+                         (expand-file-name "coq-lsp" bin)))
+          (should (equal (coq-eglot-servers-check rocq) rocq))
+          (let ((item (rocq-menu-item rocq)))
+            (should (string-search "language server of exec-path"
+                                   (aref item 0)))
+            (should (rocq-menu-item-active-p item))))))))
+
+(ert-deftest coq-eglot-servers-language-server-next-to-link ()
+  "The language server next to the file a link to Rocq points to comes
+before the one of `exec-path'."
+  (with-installation '("rocq" "rocq-lsp")
+    (let ((real bin)
+          (coq-eglot-server-program nil))
+      (with-installation '("coq-lsp")
+        (let ((exec-path (list bin))
+              (links (make-temp-file "coq-eglot-links-" t)))
+          (unwind-protect
+              (let ((link (expand-file-name "rocq" links)))
+                (make-symbolic-link (expand-file-name "rocq" real) link)
+                (should (equal (coq-eglot-lsp-server-program link)
+                               (expand-file-name "rocq-lsp" real)))
+                (should-not (string-search "language server"
+                                           (aref (rocq-menu-item link) 0))))
+            (delete-directory links t)))))))
+
+(ert-deftest coq-eglot-servers-server-program ()
+  "`coq-eglot-server-program' is the server of every Rocq, even with a
+server next to it.  If not found, there is no server."
+  (with-installation '("rocq" "coq-lsp")
+    (let ((rocq (expand-file-name "rocq" bin)))
+      (with-installation '("coq-lsp")
+        (let ((coq-eglot-server-program (expand-file-name "coq-lsp" bin)))
+          (should (equal (coq-eglot-lsp-server-program rocq)
+                         coq-eglot-server-program))
+          (should (equal (aref (rocq-menu-item rocq) 0)
+                         (abbreviate-file-name rocq)))
+          (cl-letf (((symbol-function 'coq-eglot-lsp-rocq) (lambda () rocq)))
+            (should (equal (coq-eglot-lsp-server-command)
+                           (cons coq-eglot-server-program
+                                 coq-eglot-server-args))))))
+      (let ((coq-eglot-server-program "/no/such/coq-lsp"))
+        (should-not (coq-eglot-lsp-server-program rocq))
+        (cl-letf (((symbol-function 'coq-eglot-lsp-rocq) (lambda () rocq)))
+          (should (string-search
+                   "/no/such/coq-lsp"
+                   (cadr (should-error (coq-eglot-lsp-server-command)
+                                       :type 'user-error)))))))))
+
+(ert-deftest coq-eglot-servers-rocq-version-warning ()
+  "A warning tells if the server is built with another version of Rocq
+than the Rocq of its project, and only then."
+  (let ((coq-eglot-lsp--server-rocqs (make-hash-table :test #'equal))
+        (warnings nil))
+    (puthash 'project "/my/rocq" coq-eglot-lsp--server-rocqs)
+    (cl-letf (((symbol-function 'eglot--project) (lambda (_) 'project))
+              ((symbol-function 'jsonrpc--process) (lambda (_) nil))
+              ((symbol-function 'coq-eglot-compile-rocq-version)
+               (lambda (rocq) (and (equal rocq "/my/rocq") "9.0.0")))
+              ((symbol-function 'display-warning)
+               (lambda (_type message &rest _) (push message warnings))))
+      (coq-eglot-lsp--check-rocq-version 'server "9.0.0")
+      (should-not warnings)
+      ;; unknown version of the server
+      (coq-eglot-lsp--check-rocq-version 'server nil)
+      (should-not warnings)
+      (coq-eglot-lsp--check-rocq-version 'server "9.2.0")
+      (should (= (length warnings) 1))
+      (should (string-search "Rocq 9.2.0" (car warnings)))
+      (should (string-search "/my/rocq, Rocq 9.0.0" (car warnings)))
+      ;; unknown Rocq of the server
+      (setq warnings nil)
+      (clrhash coq-eglot-lsp--server-rocqs)
+      (coq-eglot-lsp--check-rocq-version 'server "9.2.0")
+      (should-not warnings))))
+
+(ert-deftest coq-eglot-servers-rocq-version-of-server ()
+  "The server tells the version of Rocq it is built with, in the format
+of the version of the Rocq program: the same one for the server next
+to it."
+  (skip-unless-server)
+  (with-project '(("a.v" . "Definition a := 0.\n"))
+    (with-current-buffer (visit "a.v")
+      (let* ((rocq (coq-eglot-lsp-rocq))
+             (versions nil)
+             (record (lambda (_server version) (push version versions))))
+        (skip-unless (equal (coq-eglot-lsp-server-program rocq)
+                            (coq-eglot-lsp-server-next-to rocq)))
+        (advice-add 'coq-eglot-lsp--check-rocq-version :before record)
+        (unwind-protect
+            (progn
+              (coq-eglot-lsp-connect)
+              (should (wait-until (lambda () versions) 10)))
+          (advice-remove 'coq-eglot-lsp--check-rocq-version record))
+        (should (equal (gethash (eglot--project (coq-eglot-lsp-current-server))
+                                coq-eglot-lsp--server-rocqs)
+                       rocq))
+        (should (equal versions
+                       (list (coq-eglot-compile-rocq-version rocq))))))))
 
 (ert-deftest coq-eglot-servers-ask ()
   "With `proof-prog-name-ask', the Rocq of the project is asked when its

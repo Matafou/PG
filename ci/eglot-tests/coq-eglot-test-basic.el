@@ -1394,8 +1394,8 @@ position before it, instead of going back to the beginning."
 
 (ert-deftest coq-eglot-server-command ()
   "The server is the rocq-lsp, else the coq-lsp, next to the Rocq found
-in `exec-path', with `coq-eglot-server-args'.  None next to it: refused,
-even if another one is in `exec-path'."
+in `exec-path', with `coq-eglot-server-args'.  None next to it: the one
+of `exec-path'.  None at all: refused."
   (without-user-rocq
     (let ((coq-eglot-server-args '("--foo")))
       (with-installation '("rocq" "coqtop" "rocq-lsp" "coq-lsp")
@@ -1412,7 +1412,12 @@ even if another one is in `exec-path'."
         (let ((lsp-bin bin))
           (with-installation '("rocq")
             (let ((exec-path (list bin lsp-bin)))
-              (should-error (coq-eglot-lsp-server-command) :type 'user-error)))))
+              (should (equal (coq-eglot-lsp-server-command)
+                             (list (expand-file-name "coq-lsp" lsp-bin)
+                                   "--foo"))))
+            (let ((exec-path (list bin)))
+              (should-error (coq-eglot-lsp-server-command)
+                            :type 'user-error)))))
       (let ((exec-path nil))
         (should-error (coq-eglot-lsp-rocq) :type 'user-error)))))
 
