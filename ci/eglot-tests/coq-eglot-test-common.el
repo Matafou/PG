@@ -31,8 +31,7 @@
     (setq coq-prog-name
           (seq-find #'file-executable-p
                     (list (expand-file-name "rocq" bin)
-                          (expand-file-name "coqtop" bin))))
-    (put 'coq-prog-name 'customized-value (list coq-prog-name))))
+                          (expand-file-name "coqtop" bin))))))
 
 ;; The frame of batch mode is narrow: the smart policy would choose the
 ;; vertical layout.  The tests of the layouts bind it.
@@ -255,14 +254,8 @@ Like (\"rocq\" \"coq-lsp\"): empty scripts in a directory bound to
   "Run BODY as if the user did not set `coq-prog-name' globally.
 Like with COQ_LSP: then the Rocq is found in `exec-path'."
   (declare (indent 0) (debug t))
-  `(let ((customized (get 'coq-prog-name 'customized-value))
-         (saved (get 'coq-prog-name 'saved-value)))
-     (put 'coq-prog-name 'customized-value nil)
-     (put 'coq-prog-name 'saved-value nil)
-     (unwind-protect
-         (progn ,@body)
-       (put 'coq-prog-name 'customized-value customized)
-       (put 'coq-prog-name 'saved-value saved))))
+  `(let ((coq-prog-name nil))
+     ,@body))
 
 (defun other-rocq ()
   "Rocq program of another opam switch with a server, or nil.

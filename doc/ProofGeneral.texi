@@ -5898,8 +5898,8 @@ the @code{PATH}.  The Rocq of a file is, in this order:
 @item
 the one chosen in the menu @samp{Coq > Rocq Version}, for the session;
 @item
-@code{coq-prog-name}, if you set it (with customize, or a file or
-directory variable);
+@code{coq-prog-name}, if non-nil (with customize, @code{setq}, or a
+file or directory variable);
 @item
 the one you are asked for if @code{proof-prog-name-ask} is non-nil;
 @item

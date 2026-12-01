@@ -83,43 +83,27 @@ its language server.  Cached."
                   '("rocq" "coqc")))
                coq-eglot-compile--rocq-versions))))
 
-(defvar-local coq-eglot-compile--set-variables nil
-  "Variables set by `coq-eglot-compile--set-programs' in this buffer.
-Their local values are not set by the user, see `coq--user-set-p'.")
-
-(defun coq-eglot-compile--user-set-p (symbol)
-  "Non-nil if the user set SYMBOL, see `coq--user-set-p'.
-Not if its local value is set by `coq-eglot-compile--set-programs'."
-  (and (coq--user-set-p symbol)
-       (not (and (memq symbol coq-eglot-compile--set-variables)
-                 (local-variable-p symbol)
-                 (not (get symbol 'saved-value))
-                 (not (get symbol 'customized-value))))))
-
 (defun coq-eglot-compile--set-programs ()
   "Use the programs of the Rocq of the current buffer.
 Set buffer locally the programs used by the compilation and the version
 of Rocq it adapts its options to, see `coq-version': those next to the
 Rocq of the buffer, see `coq-eglot-lsp-rocq', like
-`coq-pg-detect-programs' does.  Keep the compilers set by the user.
-Keep the global values if the Rocq is not found."
+`coq-pg-detect-programs' does.  The compilers set by the user,
+`coq-compiler' and `coq-dependency-analyzer', take precedence, see
+`coq--compiler'.  Keep the global values if the Rocq is not found."
   (let ((rocq (ignore-errors (coq-eglot-lsp-rocq))))
     (when rocq
-      (cl-flet ((set-detected (symbol value)
-                  (set (make-local-variable symbol) value)
-                  (cl-pushnew symbol coq-eglot-compile--set-variables)))
-        (set-detected 'proof-prog-name rocq)
-        (let ((exec-path (list (file-name-directory rocq))))
-          (unless (coq-eglot-compile--user-set-p 'coq-compiler)
-            (set-detected 'coq-compiler (executable-find (coq-detect-coqc))))
-          (unless (coq-eglot-compile--user-set-p 'coq-dependency-analyzer)
-            (set-detected 'coq-dependency-analyzer
-                          (executable-find (coq-detect-coqdep)))))
-        ;; the options of coqdep and coqc depend on the version, see
-        ;; `coq--post-v818': not the one of the first Rocq of the session
-        (let ((version (coq-eglot-compile-rocq-version rocq)))
-          (when version
-            (set-detected 'coq-autodetected-version version)))))))
+      (setq-local proof-prog-name rocq)
+      (let ((exec-path (list (file-name-directory rocq))))
+        (setq-local coq--detected-compiler
+                    (executable-find (coq-detect-coqc)))
+        (setq-local coq--detected-dependency-analyzer
+                    (executable-find (coq-detect-coqdep))))
+      ;; the options of coqdep and coqc depend on the version, see
+      ;; `coq--post-v818': not the one of the first Rocq of the session
+      (let ((version (coq-eglot-compile-rocq-version rocq)))
+        (when version
+          (setq-local coq-autodetected-version version))))))
 
 ;;; Require sentences
 

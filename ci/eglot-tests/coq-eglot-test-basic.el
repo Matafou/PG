@@ -1433,8 +1433,8 @@ of `exec-path'.  None at all: refused."
         (delete-file link)))))
 
 (ert-deftest coq-eglot-user-rocq ()
-  "The Rocq set by the user in `coq-prog-name', locally or with
-customize, takes precedence over the one of `exec-path'."
+  "The Rocq set by the user in `coq-prog-name', locally or globally,
+takes precedence over the one of `exec-path'."
   (with-installation '("rocq" "coq-lsp")
     (let ((exec-path (list bin))
           (found (expand-file-name "rocq" bin)))
@@ -1447,10 +1447,8 @@ customize, takes precedence over the one of `exec-path'."
               (should (equal (coq-eglot-lsp-user-rocq) user))
               (should (equal (coq-eglot-lsp-rocq) user)))
             (with-temp-buffer
-              ;; a global value not set by the user, like the one of PG
+              (should (equal (coq-eglot-lsp-rocq) found))
               (let ((coq-prog-name user))
-                (should (equal (coq-eglot-lsp-rocq) found))
-                (put 'coq-prog-name 'customized-value (list user))
                 (should (equal (coq-eglot-lsp-rocq) user))))))))))
 
 (ert-deftest coq-eglot-strong-interrupt-option ()

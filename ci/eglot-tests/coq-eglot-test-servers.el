@@ -131,22 +131,25 @@ project, not those of `exec-path'."
         (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) rocq)
         (coq-eglot-compile--set-programs)
         (should (equal proof-prog-name rocq))
-        (should (equal (file-name-directory coq-compiler)
+        (should (equal (file-name-directory (coq--compiler))
+                       (file-name-directory rocq)))
+        (should (equal (file-name-directory (coq--dependency-analyzer))
                        (file-name-directory rocq)))
         (should (local-variable-p 'coq-autodetected-version))
         (should (equal (coq-version) (coq-eglot-compile-rocq-version rocq)))
-        ;; set again for another Rocq: not taken for a choice of the user
+        ;; set again for another Rocq
         (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) nil)
         (coq-eglot-compile--set-programs)
-        (should (equal (file-name-directory coq-compiler)
+        (should (equal (file-name-directory (coq--compiler))
                        (file-name-directory (coq-eglot-lsp-rocq))))
-        ;; a compiler set by the user is kept
-        (setq coq-eglot-compile--set-variables
-              (delq 'coq-compiler coq-eglot-compile--set-variables))
+        ;; a compiler set by the user takes precedence and is kept
         (setq-local coq-compiler "/my/coqc")
         (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) rocq)
         (coq-eglot-compile--set-programs)
-        (should (equal coq-compiler "/my/coqc"))))))
+        (should (equal coq-compiler "/my/coqc"))
+        (should (equal (coq--compiler) "/my/coqc"))
+        (should (equal (file-name-directory (coq--dependency-analyzer))
+                       (file-name-directory rocq)))))))
 
 (ert-deftest coq-eglot-servers-rocq-precedence ()
   "The Rocq of the buffer alone, then the one chosen for the project,

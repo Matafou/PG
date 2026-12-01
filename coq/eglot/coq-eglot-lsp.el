@@ -167,11 +167,8 @@ first."
 
 (defun coq-eglot-lsp-user-rocq ()
   "The Rocq program set by the user, `coq-prog-name', or nil.
-Nil if it is not set by the user, see `coq--user-set-p': then the Rocq
-is found in `exec-path'."
-  ;; Once coq-prog-name is nil by default, meaning "found in exec-path",
-  ;; this is just coq-prog-name.
-  (and (coq--user-set-p 'coq-prog-name) coq-prog-name))
+Nil if the user did not set it: then the Rocq is found in `exec-path'."
+  coq-prog-name)
 
 (defun coq-eglot-lsp-default-rocq ()
   "Rocq program of the project of the current buffer, an absolute file name.
