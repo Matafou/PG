@@ -24,6 +24,8 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'seq)
+(require 'subr-x)                       ;string-join
 (require 'coq-mode)                     ;for coq-prog-name
 (require 'coq-project)                  ;load path and project file
 
@@ -384,6 +386,250 @@ LOADPATH, CURRENT-DIRECTORY, PRE-V85: see `coq-coqc-prog-args'."
   (coq-autodetect-version)
   (coq-autodetect-help)
   (coq-coqtop-prog-args coq-load-path))
+
+;;; Choosing Rocq
+;;
+;; An installation of Rocq is designated by its program rocq (or
+;; coqtop), like `coq-prog-name'.  The candidates are those of the opam
+;; switches, if opam is installed, the one found in `exec-path', and
+;; the programs designated during the session.  The Rocq is a setting
+;; of the project, see `coq-project-id': all the files of a project
+;; are checked by the same Rocq, which compiles their libraries.  The
+;; choice holds for the session and takes precedence over
+;; `coq-prog-name', even when set by a .dir-locals.el file, which is
+;; neither written nor changed.  The backends choose with the commands
+;; `coq-set-rocq' (Proof General) and `coq-eglot-set-rocq' (Eglot).
+
+(defconst coq-prog--names '("rocq" "coqtop")
+  "Names of the Rocq program, tried in this order.")
+
+(defvar coq-prog--designated nil
+  "Rocq programs designated during the session, file names.
+The most recent first, see `coq-prog-read-executable'.")
+
+(defvar coq-prog--candidates 'unknown
+  "Cache of the installations found, see `coq-prog-candidates', or `unknown'.
+See `coq-prog-rescan'.")
+
+(defvar coq-prog--versions (make-hash-table :test #'equal)
+  "Cache of `coq-prog-version', by file name.")
+
+(defvar coq-prog--project-progs (make-hash-table :test #'equal)
+  "Rocq programs of the projects for the session, by project.
+See `coq-project-id' and `coq-set-project-prog'.")
+
+(defun coq-prog--program-in (bin)
+  "The first of rocq and coqtop in directory BIN, or nil."
+  (seq-find #'file-executable-p
+            (mapcar (lambda (name) (expand-file-name name bin))
+                    coq-prog--names)))
+
+(defun coq-prog--opam (&rest args)
+  "Output lines of opam with ARGS, or nil if opam is absent or fails."
+  (and (executable-find "opam")
+       (ignore-errors (apply #'process-lines "opam" args))))
+
+(defun coq-prog--opam-progs ()
+  "Rocq programs of the opam switches, a list of (LABEL . FILE).
+LABEL is the name of the switch, or the directory of a local switch."
+  (let ((root (car (coq-prog--opam "var" "root"))))
+    (delq nil
+          (mapcar (lambda (switch)
+                    (let* ((local (file-name-absolute-p switch))
+                           (prefix (if local
+                                       (expand-file-name "_opam" switch)
+                                     (and root (expand-file-name switch root))))
+                           (program (and prefix
+                                         (coq-prog--program-in
+                                          (expand-file-name "bin" prefix)))))
+                      (and program
+                           (cons (if local
+                                     (file-name-nondirectory
+                                      (directory-file-name switch))
+                                   switch)
+                                 program))))
+                  (coq-prog--opam "switch" "list" "--short")))))
+
+(defun coq-prog-label (program)
+  "Short name of the Rocq PROGRAM: its opam switch, or its file name.
+The switch of ~/.opam/SWITCH/bin/PROGRAM, or the project of a local
+switch PROJECT/_opam/bin/PROGRAM."
+  (let* ((bin (directory-file-name (or (file-name-directory program) "")))
+         (prefix (file-name-directory bin))
+         (prefix-name (and prefix (file-name-nondirectory
+                                   (directory-file-name prefix))))
+         (parent (and prefix (file-name-directory (directory-file-name prefix))))
+         (parent-name (and parent (file-name-nondirectory
+                                   (directory-file-name parent)))))
+    (cond
+     ((not (equal (file-name-nondirectory bin) "bin"))
+      (file-name-nondirectory program))
+     ((equal prefix-name "_opam") parent-name)
+     ((equal parent-name ".opam") prefix-name)
+     (t (file-name-nondirectory program)))))
+
+(defun coq-prog-file (program)
+  "True name of the executable PROGRAM, or PROGRAM if not found."
+  (let ((file (executable-find program)))
+    (if file (file-truename file) program)))
+
+(defun coq-prog-same-p (program1 program2)
+  "Non-nil if the Rocq programs PROGRAM1 and PROGRAM2 are the same.
+The same executable, even through other names.  Nil if one of them is
+nil, like a Rocq not found."
+  (and program1 program2
+       (equal (coq-prog-file program1) (coq-prog-file program2))))
+
+(defun coq-prog-candidates ()
+  "Rocq programs that may check a project, a list of (LABEL . FILE).
+Those designated during the session, those of the opam switches, the
+one found in `exec-path'.  Each executable once.  Cached, see
+`coq-prog-rescan'."
+  (when (eq coq-prog--candidates 'unknown)
+    (setq coq-prog--candidates
+          (append (coq-prog--opam-progs)
+                  (let ((program (seq-some #'executable-find coq-prog--names)))
+                    (and program
+                         (list (cons (format "%s (exec-path)"
+                                             (coq-prog-label program))
+                                     program)))))))
+  (let ((seen nil))
+    (seq-filter (lambda (candidate)
+                  (let ((file (file-truename (cdr candidate))))
+                    (unless (member file seen)
+                      (push file seen))))
+                (append (mapcar (lambda (file)
+                                  (cons (abbreviate-file-name file) file))
+                                coq-prog--designated)
+                        coq-prog--candidates))))
+
+(defun coq-prog-rescan ()
+  "Look again for the installations of Rocq, see `coq-prog-candidates'."
+  (interactive)
+  (setq coq-prog--candidates 'unknown)
+  (clrhash coq-prog--versions)
+  (message "Coq: %d installations of Rocq found"
+           (length (coq-prog-candidates))))
+
+(defun coq-prog-version (program)
+  "Version of the Rocq of PROGRAM, a string, or nil.
+The one of the rocq or coqc program next to PROGRAM, a Rocq program or
+another program of its installation.  Cached."
+  (let* ((file (or (executable-find program) program))
+         (cached (gethash file coq-prog--versions 'unknown)))
+    (if (not (eq cached 'unknown))
+        cached
+      (puthash file
+               (let ((bin (file-name-directory file)))
+                 (seq-some
+                  (lambda (name)
+                    (let ((exe (and bin (expand-file-name name bin))))
+                      (and exe (file-executable-p exe)
+                           (let ((output (ignore-errors
+                                           (string-join
+                                            (process-lines exe "--version")
+                                            "\n"))))
+                             (and output
+                                  (string-match "version \\([0-9][^ \n]*\\)"
+                                                output)
+                                  (match-string 1 output))))))
+                  '("rocq" "coqc")))
+               coq-prog--versions))))
+
+(defun coq-prog-describe (label program &optional suffix)
+  "Name of the Rocq PROGRAM in menus: LABEL and its version.
+SUFFIX, if non-nil, is a function returning a string to append, called
+with PROGRAM: what a backend has to say about it."
+  (let ((version (coq-prog-version program)))
+    (concat (if version (format "%s (Rocq %s)" label version) label)
+            (if suffix (funcall suffix program) ""))))
+
+(defconst coq-prog--other "Other executable..."
+  "Choice of `coq-prog-read' asking an executable.")
+
+(defun coq-prog-read-executable (&optional check)
+  "Ask a Rocq program, remember it for the session, return it.
+CHECK, if non-nil, is a function called with the program before it is
+remembered: it signals an error if the program cannot be used."
+  (let ((file (expand-file-name
+               (read-file-name "Executable of rocq or coqtop: "
+                               nil nil t nil #'file-executable-p))))
+    (unless (and (file-executable-p file) (not (file-directory-p file)))
+      (user-error "Coq: %s is not an executable" file))
+    (when check (funcall check file))
+    (setq coq-prog--designated
+          (cons file (delete file coq-prog--designated)))
+    file))
+
+(defun coq-prog-read (prompt &optional current usable suffix check)
+  "Ask a Rocq program with PROMPT, return it.
+Among the candidates, see `coq-prog-candidates', or another executable.
+CURRENT, a Rocq program, is the default.  USABLE, if non-nil, is a
+predicate on programs: only the candidates satisfying it are offered.
+SUFFIX completes their names, see `coq-prog-describe'.  CHECK checks
+another executable, see `coq-prog-read-executable'."
+  (let* ((candidates
+          (mapcar (lambda (candidate)
+                    (cons (coq-prog-describe (car candidate) (cdr candidate)
+                                             suffix)
+                          (cdr candidate)))
+                  (seq-filter (lambda (candidate)
+                                (or (not usable) (funcall usable (cdr candidate))))
+                              (coq-prog-candidates))))
+         (default (car (seq-find (lambda (candidate)
+                                   (coq-prog-same-p (cdr candidate) current))
+                                 candidates)))
+         (choice (completing-read
+                  prompt
+                  (append (mapcar #'car candidates) (list coq-prog--other))
+                  nil t nil nil default)))
+    (if (equal choice coq-prog--other)
+        (coq-prog-read-executable check)
+      (cdr (assoc choice candidates)))))
+
+(defun coq-prog-menu-items (current action &optional usable suffix check)
+  "Menu items choosing a Rocq, one per candidate, then another one.
+CURRENT is the Rocq program in use, selected.  ACTION is a function
+called with the Rocq program chosen.  USABLE, SUFFIX and CHECK are like
+in `coq-prog-read': the candidates not USABLE are inactive."
+  (append
+   (mapcar (lambda (candidate)
+             (let ((program (cdr candidate)))
+               (vector (coq-prog-describe (car candidate) program suffix)
+                       (lambda () (interactive) (funcall action program))
+                       :style 'radio
+                       :selected (coq-prog-same-p program current)
+                       :active (or (not usable)
+                                   (and (funcall usable program) t)))))
+           (coq-prog-candidates))
+   (list "---"
+         (vector coq-prog--other
+                 (lambda () (interactive)
+                   (funcall action (coq-prog-read-executable check))))
+         ["Look Again for Installations" coq-prog-rescan])))
+
+(defun coq-project-prog (&optional project)
+  "Rocq program of PROJECT for the session, or nil.
+PROJECT defaults to the one of the current buffer, see
+`coq-project-id'.  See `coq-set-project-prog'."
+  (gethash (or project (coq-project-id)) coq-prog--project-progs))
+
+(defun coq-set-project-prog (project program)
+  "Make PROGRAM the Rocq program of PROJECT for the session.
+See `coq-project-id'.  Nil forgets the choice.  The backends do not
+restart: see `coq-set-rocq' and `coq-eglot-set-rocq'."
+  (if program
+      (puthash project program coq-prog--project-progs)
+    (remhash project coq-prog--project-progs)))
+
+(defun coq-prog-of-project ()
+  "Rocq program of the project of the current buffer, or nil if not found.
+The one chosen for the session, see `coq-project-prog', or else
+`coq-prog-name', or else the one found in `exec-path'.  An absolute
+file name."
+  (let ((program (or (coq-project-prog) coq-prog-name
+                     (coq-autodetect-progname))))
+    (and program (executable-find program))))
 
 ;; smie's parenthesis blinking is too slow, let us have the default one back
 (add-hook 'coq-mode-hook
