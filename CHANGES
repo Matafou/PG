@@ -60,7 +60,8 @@ the Git ChangeLog, the GitHub repo https://github.com/ProofGeneral/PG
     Rocq.  Its entry "Save for the Project (personal)" (command
     `coq-save-rocq') keeps it for the next sessions in the personal
     file .dir-locals-2.el of the project, not to be versioned, and
-    offers to exclude it in .git/info/exclude.  See
+    offers to exclude it in .git/info/exclude.  For a remote file
+    (TRAMP), the installations are those of its host.  See
     "Choosing Rocq" in the manual.
 *** The failed command and the location of the error in the script
     have their own faces: `coq-error-sentence-face', which inherits

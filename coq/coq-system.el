@@ -401,50 +401,95 @@ LOADPATH, CURRENT-DIRECTORY, PRE-V85: see `coq-coqc-prog-args'."
 ;; `coq-set-rocq' (Proof General) and `coq-eglot-set-rocq' (Eglot).
 ;; For the next sessions, `coq-prog-save' sets `coq-prog-name' in the
 ;; personal file .dir-locals-2.el of the project, not versioned.
+;;
+;; The programs are on the host of `default-directory', which may be
+;; remote (TRAMP), like the process of Coq: they are looked for and run
+;; there, see `coq-prog-executable-find' and `coq-prog-process-lines',
+;; and named there, without the remote prefix of Emacs.
 
 (defconst coq-prog--names '("rocq" "coqtop")
   "Names of the Rocq program, tried in this order.")
 
 (defvar coq-prog--designated nil
-  "Rocq programs designated during the session, file names.
-The most recent first, see `coq-prog-read-executable'.")
+  "Rocq programs designated during the session, file names for Emacs.
+With their remote prefix on a remote host.  The most recent first, see
+`coq-prog-read-executable'.")
 
-(defvar coq-prog--candidates 'unknown
-  "Cache of the installations found, see `coq-prog-candidates', or `unknown'.
-See `coq-prog-rescan'.")
+(defvar coq-prog--candidates nil
+  "Cache of the installations found, see `coq-prog-candidates'.
+An alist (HOST . CANDIDATES), HOST the remote prefix, nil for the local
+host, see `coq-prog--host'.  See `coq-prog-rescan'.")
 
 (defvar coq-prog--versions (make-hash-table :test #'equal)
-  "Cache of `coq-prog-version', by file name.")
+  "Cache of `coq-prog-version', by host and file name.")
 
 (defvar coq-prog--project-progs (make-hash-table :test #'equal)
   "Rocq programs of the projects for the session, by project.
 See `coq-project-id' and `coq-set-project-prog'.")
 
+(defun coq-prog--host ()
+  "Remote prefix of `default-directory', like /ssh:host:, or nil if local.
+See `file-remote-p'."
+  (file-remote-p default-directory))
+
+(defun coq-prog--remote (file)
+  "Name for Emacs of FILE, a file name on the host of `default-directory'.
+With the remote prefix of the host, if remote."
+  (let ((host (coq-prog--host)))
+    (if (and host (not (file-remote-p file)))
+        (concat host file)
+      file)))
+
+(defun coq-prog--local (file)
+  "Name of FILE on its host, without remote prefix, for its programs."
+  (or (file-remote-p file 'localname) file))
+
 (defun coq-prog-executable-in (names dir)
   "The first of the programs NAMES in directory DIR, a file name, or nil.
 With the suffixes of the executables of the system, like .exe on
-MS Windows, see `exec-suffixes'."
-  (seq-some (lambda (name)
-              (locate-file name (list dir) exec-suffixes
-                           (lambda (file)
-                             (and (file-executable-p file)
-                                  (not (file-directory-p file))))))
-            names))
+MS Windows, see `exec-suffixes'.  DIR is on the host of
+`default-directory', the result too, without remote prefix."
+  (let ((dir (coq-prog--remote dir)))
+    (seq-some (lambda (name)
+                (let ((file (locate-file name (list dir) exec-suffixes
+                                         (lambda (file)
+                                           (and (file-executable-p file)
+                                                (not (file-directory-p
+                                                      file)))))))
+                  (and file (coq-prog--local file))))
+              names)))
+
+(defun coq-prog-executable-find (program)
+  "Absolute file name of the executable PROGRAM, or nil if not found.
+Like `executable-find', on the host of `default-directory', without
+remote prefix.  On a remote host, in its path, Emacs 27 or later."
+  (cond
+   ((not (coq-prog--host)) (executable-find program))
+   ((file-name-absolute-p program)
+    (coq-prog-executable-in (list (file-name-nondirectory program))
+                            (file-name-directory program)))
+   (t (let ((file (ignore-errors
+                    (with-no-warnings (executable-find program t)))))
+        (and file (coq-prog--local file))))))
 
 (defun coq-prog--program-in (bin)
   "The first of rocq and coqtop in directory BIN, or nil."
   (coq-prog-executable-in coq-prog--names bin))
 
-(defun coq-prog--lines (program &rest args)
+(defun coq-prog-process-lines (program &rest args)
   "Output lines of PROGRAM with ARGS, or nil if it fails.
-Without the trailing carriage returns of MS Windows."
-  (mapcar #'string-trim-right
-          (ignore-errors (apply #'process-lines program args))))
+Run on the host of `default-directory', see `process-file'.  Without
+the trailing carriage returns of MS Windows."
+  (with-temp-buffer
+    (and (eq 0 (ignore-errors
+                 (apply #'process-file program nil '(t nil) nil args)))
+         (mapcar #'string-trim-right
+                 (split-string (buffer-string) "\n" t)))))
 
 (defun coq-prog--opam (&rest args)
   "Output lines of opam with ARGS, or nil if opam is absent or fails."
-  (and (executable-find "opam")
-       (apply #'coq-prog--lines "opam" args)))
+  (and (coq-prog-executable-find "opam")
+       (apply #'coq-prog-process-lines "opam" args)))
 
 (defun coq-prog--opam-progs ()
   "Rocq programs of the opam switches, a list of (LABEL . FILE).
@@ -496,10 +541,15 @@ MS Windows), or the project of a local switch PROJECT/_opam/bin/PROGRAM."
      ((member parent-name '(".opam" "opam")) prefix-name)
      (t (coq-prog--name program)))))
 
+(defun coq-prog--truename (file)
+  "True name of FILE on the host of `default-directory'."
+  (coq-prog--local (file-truename (coq-prog--remote file))))
+
 (defun coq-prog-file (program)
-  "True name of the executable PROGRAM, or PROGRAM if not found."
-  (let ((file (executable-find program)))
-    (if file (file-truename file) program)))
+  "True name of the executable PROGRAM, or PROGRAM if not found.
+On the host of `default-directory'."
+  (let ((file (coq-prog-executable-find program)))
+    (if file (coq-prog--truename file) program)))
 
 (defun coq-prog-same-p (program1 program2)
   "Non-nil if the Rocq programs PROGRAM1 and PROGRAM2 are the same.
@@ -508,33 +558,48 @@ nil, like a Rocq not found."
   (and program1 program2
        (equal (coq-prog-file program1) (coq-prog-file program2))))
 
+(defun coq-prog--found ()
+  "Installations found on the host of `default-directory', see
+`coq-prog-candidates'.  Cached by host."
+  (let* ((host (coq-prog--host))
+         (cached (assoc host coq-prog--candidates)))
+    (if cached
+        (cdr cached)
+      (let ((found
+             (append (coq-prog--opam-progs)
+                     (let ((program (seq-some #'coq-prog-executable-find
+                                              coq-prog--names)))
+                       (and program
+                            (list (cons (format "%s (exec-path)"
+                                                (coq-prog-label program))
+                                        program)))))))
+        (push (cons host found) coq-prog--candidates)
+        found))))
+
 (defun coq-prog-candidates ()
   "Rocq programs that may check a project, a list of (LABEL . FILE).
 Those designated during the session, those of the opam switches, the
-one found in `exec-path'.  Each executable once.  Cached, see
-`coq-prog-rescan'."
-  (when (eq coq-prog--candidates 'unknown)
-    (setq coq-prog--candidates
-          (append (coq-prog--opam-progs)
-                  (let ((program (seq-some #'executable-find coq-prog--names)))
-                    (and program
-                         (list (cons (format "%s (exec-path)"
-                                             (coq-prog-label program))
-                                     program)))))))
-  (let ((seen nil))
+one found in `exec-path'.  Each executable once.  On the host of
+`default-directory', see \"Choosing Rocq\" in coq-system.el.  Cached,
+see `coq-prog-rescan'."
+  (let ((host (coq-prog--host))
+        (seen nil))
     (seq-filter (lambda (candidate)
-                  (let ((file (file-truename (cdr candidate))))
+                  (let ((file (coq-prog--truename (cdr candidate))))
                     (unless (member file seen)
                       (push file seen))))
-                (append (mapcar (lambda (file)
-                                  (cons (abbreviate-file-name file) file))
-                                coq-prog--designated)
-                        coq-prog--candidates))))
+                (append (delq nil
+                              (mapcar (lambda (file)
+                                        (and (equal (file-remote-p file) host)
+                                             (cons (abbreviate-file-name file)
+                                                   (coq-prog--local file))))
+                                      coq-prog--designated))
+                        (coq-prog--found)))))
 
 (defun coq-prog-rescan ()
   "Look again for the installations of Rocq, see `coq-prog-candidates'."
   (interactive)
-  (setq coq-prog--candidates 'unknown)
+  (setq coq-prog--candidates nil)
   (clrhash coq-prog--versions)
   (message "Coq: %d installations of Rocq found"
            (length (coq-prog-candidates))))
@@ -543,11 +608,12 @@ one found in `exec-path'.  Each executable once.  Cached, see
   "Version of the Rocq of PROGRAM, a string, or nil.
 The one of the rocq or coqc program next to PROGRAM, a Rocq program or
 another program of its installation.  Cached."
-  (let* ((file (or (executable-find program) program))
-         (cached (gethash file coq-prog--versions 'unknown)))
+  (let* ((file (or (coq-prog-executable-find program) program))
+         (key (cons (coq-prog--host) file))
+         (cached (gethash key coq-prog--versions 'unknown)))
     (if (not (eq cached 'unknown))
         cached
-      (puthash file
+      (puthash key
                (let ((bin (file-name-directory file)))
                  (seq-some
                   (lambda (name)
@@ -555,7 +621,8 @@ another program of its installation.  Cached."
                                                                 bin))))
                       (and exe
                            (let ((output (string-join
-                                          (coq-prog--lines exe "--version")
+                                          (coq-prog-process-lines
+                                           exe "--version")
                                           "\n")))
                              (and (string-match "version \\([0-9][^ \n]*\\)"
                                                 output)
@@ -577,16 +644,19 @@ with PROGRAM: what a backend has to say about it."
 (defun coq-prog-read-executable (&optional check)
   "Ask a Rocq program, remember it for the session, return it.
 CHECK, if non-nil, is a function called with the program before it is
-remembered: it signals an error if the program cannot be used."
+remembered: it signals an error if the program cannot be used.  On the
+host of `default-directory', without remote prefix."
   (let ((file (expand-file-name
                (read-file-name "Executable of rocq or coqtop: "
                                nil nil t nil #'file-executable-p))))
     (unless (and (file-executable-p file) (not (file-directory-p file)))
       (user-error "Coq: %s is not an executable" file))
-    (when check (funcall check file))
+    (unless (equal (file-remote-p file) (coq-prog--host))
+      (user-error "Coq: %s is not on the host of %s" file default-directory))
+    (when check (funcall check (coq-prog--local file)))
     (setq coq-prog--designated
           (cons file (delete file coq-prog--designated)))
-    file))
+    (coq-prog--local file)))
 
 (defun coq-prog-read (prompt &optional current usable suffix check)
   "Ask a Rocq program with PROMPT, return it.
@@ -628,6 +698,19 @@ Nil for a file without project file, a project of its own."
 every Coq file below"
   "Why the Rocq of a file without project file is not saved.")
 
+(defconst coq-prog--no-remote-dir-locals
+  "Directory variables of remote files are not read, see \
+`enable-remote-dir-locals'"
+  "Why the Rocq of a remote project is not saved.")
+
+(defun coq-prog--no-save (project)
+  "Why the Rocq of PROJECT cannot be saved, a string, or nil.
+See `coq-prog-save'."
+  (cond
+   ((not (coq-prog--project-directory project)) coq-prog--no-project-file)
+   ((and (file-remote-p project) (not enable-remote-dir-locals))
+    coq-prog--no-remote-dir-locals)))
+
 (defun coq-prog--dir-locals-directory (dir)
   "Directory of the directory variables of the files of DIR, or nil.
 Emacs reads those of the closest directory only."
@@ -651,24 +734,30 @@ Signal a user error if FILE is not a list."
                         file)))))))
 
 (defun coq-prog--git (dir &rest args)
-  "Output lines of git with ARGS in DIR, or nil if git is absent or fails."
+  "Output lines of git with ARGS in DIR, or nil if git is absent or fails.
+On the host of DIR."
   (let ((default-directory dir))
-    (and (executable-find "git")
-         (apply #'coq-prog--lines "git" args))))
+    (and (coq-prog-executable-find "git")
+         (apply #'coq-prog-process-lines "git" args))))
 
 (defun coq-prog--exclude-file (dir)
   "The personal exclusion file of the git repository of DIR, or nil.
 Its info/exclude, not versioned, unlike .gitignore."
   (let ((exclude (car (coq-prog--git dir "rev-parse" "--git-path"
                                      "info/exclude"))))
-    (and exclude (expand-file-name exclude dir))))
+    (and exclude
+         (let ((default-directory dir))
+           (if (file-name-absolute-p exclude)
+               (coq-prog--remote exclude)
+             (expand-file-name exclude dir))))))
 
 (defun coq-prog--ignored-p (file)
-  "Non-nil if git ignores FILE."
+  "Non-nil if git ignores FILE.  On the host of FILE."
   (let ((default-directory (file-name-directory file)))
-    (and (executable-find "git")
+    (and (coq-prog-executable-find "git")
          (eq 0 (ignore-errors
-                 (process-file "git" nil nil nil "check-ignore" "-q" file))))))
+                 (process-file "git" nil nil nil "check-ignore" "-q"
+                               (coq-prog--local file)))))))
 
 (defun coq-prog--exclude (file)
   "Offer to exclude FILE, a personal file, from its git repository.
@@ -704,15 +793,19 @@ program.  The other settings of the file are kept, not its comments.
 Ask confirmation if the file hides the directory variables of a parent
 directory: Emacs reads those of the closest directory only.  Offer to
 exclude it from git in the personal exclusion file of the repository,
-.git/info/exclude, unless git ignores it already."
+.git/info/exclude, unless git ignores it already.  Not for a remote
+project, unless `enable-remote-dir-locals' is non-nil."
   (when (version< emacs-version "26")
     (user-error "Coq: Emacs 26 or later is needed to read %s"
                 coq-prog--personal-file))
   (let* ((project (or project (coq-project-id)))
-         (dir (or (coq-prog--project-directory project)
+         (dir (let ((no-save (coq-prog--no-save project)))
+                (when no-save
                   (user-error "Coq: %s not saved, %s"
                               (coq-project-name project)
-                              (downcase coq-prog--no-project-file))))
+                              (concat (downcase (substring no-save 0 1))
+                                      (substring no-save 1))))
+                project))
          (file (expand-file-name coq-prog--personal-file dir))
          (buffer (find-buffer-visiting file))
          (closest (coq-prog--dir-locals-directory dir))
@@ -775,9 +868,8 @@ saves CURRENT for the project of the current buffer, see
            "---"
            (vector "Save for the Project (personal)"
                    (lambda () (interactive) (coq-prog-save current project))
-                   :active (and current (coq-prog--project-directory project) t)
-                   :help (or (and (not (coq-prog--project-directory project))
-                                  coq-prog--no-project-file)
+                   :active (and current (not (coq-prog--no-save project)))
+                   :help (or (coq-prog--no-save project)
                              (format "Save it for the next sessions in %s, \
 not to be versioned"
                                      coq-prog--personal-file)))))))
@@ -800,10 +892,10 @@ restart: see `coq-set-rocq' and `coq-eglot-set-rocq'."
   "Rocq program of the project of the current buffer, or nil if not found.
 The one chosen for the session, see `coq-project-prog', or else
 `coq-prog-name', or else the one found in `exec-path'.  An absolute
-file name."
+file name on the host of `default-directory', without remote prefix."
   (let ((program (or (coq-project-prog) coq-prog-name
                      (coq-autodetect-progname))))
-    (and program (executable-find program))))
+    (and program (coq-prog-executable-find program))))
 
 ;; smie's parenthesis blinking is too slow, let us have the default one back
 (add-hook 'coq-mode-hook
