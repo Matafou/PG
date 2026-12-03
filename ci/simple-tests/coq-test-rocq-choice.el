@@ -76,6 +76,31 @@ Create its directory if needed.  Return FILE."
   (should (equal (coq-prog-label "/usr/bin/coqtop") "coqtop"))
   (should (equal (coq-prog-label "/opt/rocq/build/rocq") "rocq")))
 
+(ert-deftest coq-test-rocq-choice-label-windows ()
+  "On MS Windows, the opam root is opam and the programs end with .exe."
+  (let ((exec-suffixes '(".exe" "")))
+    (should (equal (coq-prog-label
+                    "c:/Users/u/AppData/Local/opam/rocq-9.0/bin/rocq.exe")
+                   "rocq-9.0"))
+    (should (equal (coq-prog-label "c:/rocq/bin/coqtop.exe") "coqtop"))
+    (should (equal (coq-prog-label "c:/rocq/rocq.EXE") "rocq"))))
+
+(ert-deftest coq-test-rocq-choice-exe ()
+  "The programs of an installation are found with their suffix, like .exe.
+Its Rocq, and its version."
+  (coq-test-rocq-choice
+    (let ((exec-suffixes '(".exe" ""))
+          (bin (expand-file-name "switch/bin/" dir)))
+      (coq-test-rocq-choice-program (expand-file-name "rocq.exe" bin) "9.1.0")
+      (should (equal (coq-prog--program-in bin)
+                     (expand-file-name "rocq.exe" bin)))
+      (should (equal (coq-prog-version (expand-file-name "rocq.exe" bin))
+                     "9.1.0"))
+      ;; a directory is not a program
+      (make-directory (expand-file-name "coqtop" bin))
+      (should (equal (coq-prog-executable-in '("coqtop" "rocq") bin)
+                     (expand-file-name "rocq.exe" bin))))))
+
 (ert-deftest coq-test-rocq-choice-candidates ()
   "The candidates: designated ones, opam switches, the one of `exec-path'.
 Each executable once, even through a link."
