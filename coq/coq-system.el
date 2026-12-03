@@ -420,16 +420,31 @@ See `coq-prog-rescan'.")
   "Rocq programs of the projects for the session, by project.
 See `coq-project-id' and `coq-set-project-prog'.")
 
+(defun coq-prog-executable-in (names dir)
+  "The first of the programs NAMES in directory DIR, a file name, or nil.
+With the suffixes of the executables of the system, like .exe on
+MS Windows, see `exec-suffixes'."
+  (seq-some (lambda (name)
+              (locate-file name (list dir) exec-suffixes
+                           (lambda (file)
+                             (and (file-executable-p file)
+                                  (not (file-directory-p file))))))
+            names))
+
 (defun coq-prog--program-in (bin)
   "The first of rocq and coqtop in directory BIN, or nil."
-  (seq-find #'file-executable-p
-            (mapcar (lambda (name) (expand-file-name name bin))
-                    coq-prog--names)))
+  (coq-prog-executable-in coq-prog--names bin))
+
+(defun coq-prog--lines (program &rest args)
+  "Output lines of PROGRAM with ARGS, or nil if it fails.
+Without the trailing carriage returns of MS Windows."
+  (mapcar #'string-trim-right
+          (ignore-errors (apply #'process-lines program args))))
 
 (defun coq-prog--opam (&rest args)
   "Output lines of opam with ARGS, or nil if opam is absent or fails."
   (and (executable-find "opam")
-       (ignore-errors (apply #'process-lines "opam" args))))
+       (apply #'coq-prog--lines "opam" args)))
 
 (defun coq-prog--opam-progs ()
   "Rocq programs of the opam switches, a list of (LABEL . FILE).
@@ -452,10 +467,21 @@ LABEL is the name of the switch, or the directory of a local switch."
                                  program))))
                   (coq-prog--opam "switch" "list" "--short")))))
 
+(defun coq-prog--name (program)
+  "File name of PROGRAM without directory nor suffix like .exe.
+See `exec-suffixes'."
+  (let ((name (file-name-nondirectory program)))
+    (or (seq-some (lambda (suffix)
+                    (and (not (equal suffix ""))
+                         (string-suffix-p suffix name t)
+                         (substring name 0 (- (length suffix)))))
+                  exec-suffixes)
+        name)))
+
 (defun coq-prog-label (program)
   "Short name of the Rocq PROGRAM: its opam switch, or its file name.
-The switch of ~/.opam/SWITCH/bin/PROGRAM, or the project of a local
-switch PROJECT/_opam/bin/PROGRAM."
+The switch of ~/.opam/SWITCH/bin/PROGRAM (opam/SWITCH/bin/PROGRAM on
+MS Windows), or the project of a local switch PROJECT/_opam/bin/PROGRAM."
   (let* ((bin (directory-file-name (or (file-name-directory program) "")))
          (prefix (file-name-directory bin))
          (prefix-name (and prefix (file-name-nondirectory
@@ -465,10 +491,10 @@ switch PROJECT/_opam/bin/PROGRAM."
                                    (directory-file-name parent)))))
     (cond
      ((not (equal (file-name-nondirectory bin) "bin"))
-      (file-name-nondirectory program))
+      (coq-prog--name program))
      ((equal prefix-name "_opam") parent-name)
-     ((equal parent-name ".opam") prefix-name)
-     (t (file-name-nondirectory program)))))
+     ((member parent-name '(".opam" "opam")) prefix-name)
+     (t (coq-prog--name program)))))
 
 (defun coq-prog-file (program)
   "True name of the executable PROGRAM, or PROGRAM if not found."
@@ -525,14 +551,13 @@ another program of its installation.  Cached."
                (let ((bin (file-name-directory file)))
                  (seq-some
                   (lambda (name)
-                    (let ((exe (and bin (expand-file-name name bin))))
-                      (and exe (file-executable-p exe)
-                           (let ((output (ignore-errors
-                                           (string-join
-                                            (process-lines exe "--version")
-                                            "\n"))))
-                             (and output
-                                  (string-match "version \\([0-9][^ \n]*\\)"
+                    (let ((exe (and bin (coq-prog-executable-in (list name)
+                                                                bin))))
+                      (and exe
+                           (let ((output (string-join
+                                          (coq-prog--lines exe "--version")
+                                          "\n")))
+                             (and (string-match "version \\([0-9][^ \n]*\\)"
                                                 output)
                                   (match-string 1 output))))))
                   '("rocq" "coqc")))
@@ -629,7 +654,7 @@ Signal a user error if FILE is not a list."
   "Output lines of git with ARGS in DIR, or nil if git is absent or fails."
   (let ((default-directory dir))
     (and (executable-find "git")
-         (ignore-errors (apply #'process-lines "git" args)))))
+         (apply #'coq-prog--lines "git" args))))
 
 (defun coq-prog--exclude-file (dir)
   "The personal exclusion file of the git repository of DIR, or nil.
