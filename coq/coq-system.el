@@ -594,10 +594,14 @@ another executable, see `coq-prog-read-executable'."
 Meant not to be versioned, see `coq-prog-save'.  Emacs 26 or later.")
 
 (defun coq-prog--project-directory (project)
-  "Directory of PROJECT, see `coq-project-id', or nil.
-Its root, or the directory of its file if it is a project of its own."
-  (cond ((directory-name-p project) project)
-        ((file-name-absolute-p project) (file-name-directory project))))
+  "Root directory of PROJECT, see `coq-project-id', or nil.
+Nil for a file without project file, a project of its own."
+  (and (directory-name-p project) project))
+
+(defconst coq-prog--no-project-file
+  "No project file (_CoqProject): its directory variables would apply to \
+every Coq file below"
+  "Why the Rocq of a file without project file is not saved.")
 
 (defun coq-prog--dir-locals-directory (dir)
   "Directory of the directory variables of the files of DIR, or nil.
@@ -667,9 +671,10 @@ excluded, ignored, or out of any repository."
   "Save PROGRAM as the Rocq of PROJECT for the next sessions.
 PROJECT defaults to the one of the current buffer, see `coq-project-id'.
 Set `coq-prog-name' for `coq-mode' in the personal file of directory
-variables .dir-locals-2.el of its root directory, or of the directory
-of its file if it is a project of its own: meant not to be versioned,
-for you only.  Emacs asks whether to apply it, since it runs a
+variables .dir-locals-2.el of its root directory: meant not to be
+versioned, for you only.  Not for a file without project file, a
+project of its own: the file would apply to every Coq file below its
+directory.  Emacs asks whether to apply it, since it runs a
 program.  The other settings of the file are kept, not its comments.
 Ask confirmation if the file hides the directory variables of a parent
 directory: Emacs reads those of the closest directory only.  Offer to
@@ -680,8 +685,9 @@ exclude it from git in the personal exclusion file of the repository,
                 coq-prog--personal-file))
   (let* ((project (or project (coq-project-id)))
          (dir (or (coq-prog--project-directory project)
-                  (user-error "Coq: %s is not in a directory"
-                              (coq-project-name project))))
+                  (user-error "Coq: %s not saved, %s"
+                              (coq-project-name project)
+                              (downcase coq-prog--no-project-file))))
          (file (expand-file-name coq-prog--personal-file dir))
          (buffer (find-buffer-visiting file))
          (closest (coq-prog--dir-locals-directory dir))
@@ -745,9 +751,11 @@ saves CURRENT for the project of the current buffer, see
            (vector "Save for the Project (personal)"
                    (lambda () (interactive) (coq-prog-save current project))
                    :active (and current (coq-prog--project-directory project) t)
-                   :help (format "Save it for the next sessions in %s, \
+                   :help (or (and (not (coq-prog--project-directory project))
+                                  coq-prog--no-project-file)
+                             (format "Save it for the next sessions in %s, \
 not to be versioned"
-                                 coq-prog--personal-file))))))
+                                     coq-prog--personal-file)))))))
 
 (defun coq-project-prog (&optional project)
   "Rocq program of PROJECT for the session, or nil.
