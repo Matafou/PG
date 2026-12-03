@@ -6,12 +6,12 @@
 
 ;;; Commentary:
 ;;
-;; Test the choice of Rocq for a remote file (TRAMP), see "Choosing
-;; Rocq" in coq-system.el: the programs are looked for and run on the
-;; host of the file, and named there without remote prefix.  The host
-;; is simulated by the method mock of the tests of TRAMP: a shell on
-;; the local machine, with its own path, `tramp-remote-path', which
-;; Emacs does not use for local files.
+;; Test the choice of Rocq for a remote file (TRAMP), see coq-prog.el:
+;; the programs are looked for and run on the host of the file, and
+;; named there without remote prefix.  The host is simulated by the
+;; method mock of the tests of TRAMP: a shell on the local machine, with
+;; its own path, `tramp-remote-path', which Emacs does not use for local
+;; files.
 
 ;;; Code:
 
@@ -21,7 +21,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'tramp)
-(require 'coq-system)
+(require 'coq-prog)
 (require 'coq)
 
 (defvar coq-prog--candidates)
@@ -29,7 +29,7 @@
 (defvar coq-prog--versions)
 (defvar coq-prog--project-progs)
 
-(declare-function coq-prog--opam "coq-system")
+(declare-function coq-prog--opam "coq-prog")
 
 ;; like in the tests of TRAMP
 (add-to-list 'tramp-methods
