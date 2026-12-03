@@ -14,7 +14,8 @@
 ;; Which Rocq checks the script buffers: an installation of Rocq is
 ;; designated by its program rocq (or coqtop), like `coq-prog-name' for
 ;; Proof General; its language server is next to it, or else in
-;; `exec-path', see `coq-eglot-lsp-server-program'.  The candidates and
+;; `exec-path' if installed with the same version of Rocq, see
+;; `coq-eglot-lsp-server-program'.  The candidates and
 ;; the Rocq chosen for a project are common to the backends, see
 ;; "Choosing Rocq" in coq-system.el: those without any language server
 ;; cannot be chosen.
@@ -68,7 +69,8 @@ And where its language server is, see `coq-eglot-servers--server-note'."
 See `coq-eglot-lsp-server-program'.  Return ROCQ."
   (unless (coq-eglot-lsp-server-program rocq)
     (user-error "Coq: no language server (rocq-lsp or coq-lsp) next to %s \
-nor in exec-path, see `coq-eglot-server-program'" rocq))
+nor in exec-path for its version of Rocq, see `coq-eglot-server-program'"
+                rocq))
   rocq)
 
 (defun coq-eglot-servers-read (prompt &optional current)

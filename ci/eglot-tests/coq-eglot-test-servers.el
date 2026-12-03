@@ -259,6 +259,35 @@ be chosen: its menu item is inactive."
                                    (aref item 0)))
             (should (rocq-menu-item-active-p item))))))))
 
+(ert-deftest coq-eglot-servers-language-server-other-version ()
+  "The language server of `exec-path' installed with another version of
+Rocq is not used: it would check with its own version.  The menu item
+of the Rocq is inactive."
+  (cl-flet ((rocq-version (dir version)
+              (let ((file (expand-file-name "rocq" dir)))
+                (with-temp-file file
+                  (insert (format "#!/bin/sh\necho 'The Rocq Prover, \
+version %s'\n" version)))
+                (set-file-modes file #o755)
+                file)))
+    (with-installation '()
+      (let ((rocq (rocq-version bin "8.11.0"))
+            (coq-eglot-server-program nil)
+            (coq-prog--versions (make-hash-table :test #'equal)))
+        (with-installation '("coq-lsp")
+          (let ((exec-path (list bin)))
+            (rocq-version bin "9.2.0")
+            (should-not (coq-eglot-lsp-server-program rocq))
+            (should-error (coq-eglot-servers-check rocq) :type 'user-error)
+            (let ((item (rocq-menu-item rocq)))
+              (should (string-search "no language server" (aref item 0)))
+              (should-not (rocq-menu-item-active-p item)))
+            ;; the same version
+            (rocq-version bin "8.11.0")
+            (clrhash coq-prog--versions)
+            (should (equal (coq-eglot-lsp-server-program rocq)
+                           (expand-file-name "coq-lsp" bin)))))))))
+
 (ert-deftest coq-eglot-servers-language-server-next-to-link ()
   "The language server next to the file a link to Rocq points to comes
 before the one of `exec-path'."

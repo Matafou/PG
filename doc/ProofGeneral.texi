@@ -5933,7 +5933,7 @@ Like with the Proof General backend, an installation of Rocq is
 designated by its program @code{rocq} (or @code{coqtop}), and the
 language server is the @code{rocq-lsp} or @code{coq-lsp} next to it, or
 next to the file a link @code{rocq} points to, or else the one found in
-the @code{PATH}.  The Rocq of a file is, in this order:
+the @code{PATH} if installed with the same version of Rocq.  The Rocq of a file is, in this order:
 @enumerate
 @item
 the one chosen in the menu @samp{Coq > Rocq Version}, for the session;

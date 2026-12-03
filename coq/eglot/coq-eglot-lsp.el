@@ -62,19 +62,21 @@ See the comment above for what to check when Eglot changes.")
 ;; The Rocq of a buffer designates an installation of Rocq: its program
 ;; rocq (or coqtop), like `coq-prog-name' for Proof General.  The
 ;; language server is the rocq-lsp or coq-lsp next to it, or else the
-;; one of `exec-path', unless `coq-eglot-server-program' says which one:
-;; see `coq-eglot-lsp-server-program'.  The server checks with the Rocq
-;; it is built with, the libraries are compiled by the Rocq of the
-;; buffer: a warning tells if their versions differ, see
+;; one of `exec-path' if installed with the same version of Rocq, unless
+;; `coq-eglot-server-program' says which one: see
+;; `coq-eglot-lsp-server-program'.  The server checks with the Rocq it
+;; is built with, the libraries are compiled by the Rocq of the buffer:
+;; a warning tells if their versions differ, see
 ;; `coq-eglot-lsp--check-rocq-version'.
 
 (defcustom coq-eglot-server-program nil
   "Program of the Coq language server, or nil to find it.
 If nil, the rocq-lsp or coq-lsp next to the Rocq program, see
-`coq-eglot-lsp-rocq', or else the one found in `exec-path'.  Otherwise,
-this program, like the one of a development version of the server,
-whatever the Rocq: the Rocq still compiles the required libraries.  A
-warning tells if the server is built with another version of Rocq."
+`coq-eglot-lsp-rocq', or else the one found in `exec-path' if installed
+with the same version of Rocq.  Otherwise, this program, like the one of
+a development version of the server, whatever the Rocq: the Rocq still
+compiles the required libraries.  A warning tells if the server is built
+with another version of Rocq."
   :type '(choice (const :tag "Next to Rocq, or in exec-path" nil)
                  (file :tag "Program")))
 
@@ -224,15 +226,28 @@ directory of its true name, like when ROCQ is a link."
                                        coq-eglot-lsp--program-names)))))
             (list rocq (file-truename rocq))))
 
+(defun coq-eglot-lsp--same-version-p (server rocq)
+  "Non-nil if SERVER is installed with the version of the Rocq program ROCQ.
+The version of the Rocq next to SERVER, see `coq-prog-version': the
+server checks with it.  Non-nil if a version is unknown."
+  (let ((server-version (coq-prog-version server))
+        (rocq-version (coq-prog-version rocq)))
+    (or (not server-version) (not rocq-version)
+        (equal server-version rocq-version))))
+
 (defun coq-eglot-lsp-server-program (rocq)
   "The language server for the Rocq program ROCQ, or nil.
 The program `coq-eglot-server-program' if set, or else the server
 installed with ROCQ, see `coq-eglot-lsp-server-next-to', or else the
-first rocq-lsp or coq-lsp found in `exec-path'."
+first rocq-lsp or coq-lsp found in `exec-path', if installed with the
+same version of Rocq, see `coq-eglot-lsp--same-version-p'."
   (if coq-eglot-server-program
       (executable-find coq-eglot-server-program)
     (or (coq-eglot-lsp-server-next-to rocq)
-        (seq-some #'executable-find coq-eglot-lsp--program-names))))
+        (let ((server (seq-some #'executable-find
+                                coq-eglot-lsp--program-names)))
+          (and server (coq-eglot-lsp--same-version-p server rocq)
+               server)))))
 
 (defun coq-eglot-lsp-server-command ()
   "Command line of the server of the current buffer, a list of strings.
@@ -245,8 +260,8 @@ user error if not found."
                   (user-error "Coq: language server %s not found, see \
 `coq-eglot-server-program'" coq-eglot-server-program)
                 (user-error "Coq: no language server (rocq-lsp or coq-lsp) \
-next to %s nor in exec-path: install coq-lsp, see \
-`coq-eglot-server-program'" rocq)))
+next to %s nor in exec-path for its version of Rocq: install coq-lsp, \
+see `coq-eglot-server-program'" rocq)))
           coq-eglot-server-args)))
 
 (defcustom coq-eglot-server-idle-delay 0.01
