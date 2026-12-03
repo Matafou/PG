@@ -5819,7 +5819,9 @@ The Rocq is a setting of the project: all the files under the same
 libraries; a file without project file is a project of its own.  The
 menu lists the Rocq of each opam switch, the one of the @code{PATH} and
 any other executable you designate, with their versions; @samp{Look
-Again for Installations} takes a new opam switch into account.
+Again for Installations} takes a new opam switch into account.  For a
+remote file (@pxref{Remote Files,,, emacs, The GNU Emacs Manual}), the
+installations are those of its host, where Coq runs.
 Choosing another Rocq stops Coq if it runs for a file of the project,
 after confirmation if the file goes back to its beginning: the next
 command starts the new Rocq.  The choice holds for the session, and a
@@ -5839,7 +5841,9 @@ since the Rocq installed differs from one user to the other.  Unless git
 ignores it already, you are offered to exclude it in
 @file{.git/info/exclude}, the personal exclusions of the repository,
 not versioned unlike @file{.gitignore}.  Emacs asks whether to apply it,
-since it runs a program; answer @kbd{!} to stop asking.  Beware that
+since it runs a program; answer @kbd{!} to stop asking.  Emacs does not read the directory variables of remote files unless
+@code{enable-remote-dir-locals} is non-nil: the Rocq of a remote project
+is not saved otherwise.  Beware that
 Emacs reads the directory variables of the closest directory only:
 creating this file in the root of the project hides those of a parent
 directory, you are asked for confirmation.  Other personal settings,
