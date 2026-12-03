@@ -306,6 +306,17 @@ before the one of `exec-path'."
                                            (aref (rocq-menu-item link) 0))))
             (delete-directory links t)))))))
 
+(ert-deftest coq-eglot-servers-language-server-exe ()
+  "The language server next to Rocq is found with its suffix, like .exe
+on MS Windows."
+  (with-installation '("rocq.exe" "coq-lsp.exe")
+    (let ((exec-suffixes '(".exe" ""))
+          (exec-path nil)
+          (coq-eglot-server-program nil))
+      (should (equal (coq-eglot-lsp-server-program
+                      (expand-file-name "rocq.exe" bin))
+                     (expand-file-name "coq-lsp.exe" bin))))))
+
 (ert-deftest coq-eglot-servers-server-program ()
   "`coq-eglot-server-program' is the server of every Rocq, even with a
 server next to it.  If not found, there is no server."

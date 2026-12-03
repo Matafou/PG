@@ -220,10 +220,8 @@ directory of its true name, like when ROCQ is a link."
   (seq-some (lambda (file)
               (let ((bin (file-name-directory file)))
                 (and bin
-                     (seq-find #'file-executable-p
-                               (mapcar (lambda (name)
-                                         (expand-file-name name bin))
-                                       coq-eglot-lsp--program-names)))))
+                     (coq-prog-executable-in coq-eglot-lsp--program-names
+                                             bin))))
             (list rocq (file-truename rocq))))
 
 (defun coq-eglot-lsp--same-version-p (server rocq)
@@ -305,10 +303,12 @@ Ask the ocamlc installed next to it, like in an opam switch."
         (if (not (eq cached 'unknown))
             cached
           (puthash exe
-                   (let ((ocamlc (expand-file-name "ocamlc"
-                                                   (file-name-directory exe))))
-                     (and (file-executable-p ocamlc)
-                          (ignore-errors (car (process-lines ocamlc "-version")))))
+                   (let ((ocamlc (coq-prog-executable-in
+                                  '("ocamlc") (file-name-directory exe))))
+                     (and ocamlc
+                          (ignore-errors
+                            (string-trim-right
+                             (car (process-lines ocamlc "-version"))))))
                    coq-eglot-lsp--ocaml-versions))))))
 
 ;; the output of --version is the number alone, like "0.2.5": keep the
