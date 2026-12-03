@@ -4477,6 +4477,7 @@ and highlight the hypotheses.
 * Showing Proof Diffs::
 * Display of the goals::
 * Folding and highlighting hypotheses::
+* Choosing Rocq::
 * Opam-switch-mode support::
 * Eglot backend::
 @end menu
@@ -5794,6 +5795,45 @@ Hypotheses} (@code{Coq -> Hypotheses} with the Eglot backend).
 Elsewhere than in the goals buffer, they work on the hypothesis named
 by the identifier at point.  These commands work the same with both
 backends, see @ref{Eglot backend}.
+
+@node Choosing Rocq
+@section Choosing Rocq
+@cindex Rocq version
+@cindex Coq version
+@vindex coq-prog-name
+@vindex proof-prog-name-ask
+@findex coq-set-rocq
+
+An installation of Rocq is designated by its program @code{rocq} (or
+@code{coqtop} for Coq 8); the compiler and the dependency analyzer of
+the automatic compilation are the ones next to it.  The Rocq of a file
+is, in this order:
+@enumerate
+@item
+the one you are asked for if @code{proof-prog-name-ask} is non-nil,
+each time Coq starts;
+@item
+the one chosen in the menu @samp{Coq > Rocq Version} (command
+@code{coq-set-rocq}), for the session;
+@item
+@code{coq-prog-name}, if non-nil (with customize, @code{setq}, or a
+file or directory variable);
+@item
+the one found in the @code{PATH}.
+@end enumerate
+
+The Rocq is a setting of the project: all the files under the same
+@code{_CoqProject} are checked by the same Rocq, which compiles their
+libraries; a file without project file is a project of its own.  The
+menu lists the Rocq of each opam switch, the one of the @code{PATH} and
+any other executable you designate, with their versions; @samp{Look
+Again for Installations} takes a new opam switch into account.
+Choosing another Rocq stops Coq if it runs for a file of the project,
+after confirmation if the file goes back to its beginning: the next
+command starts the new Rocq.  The choice holds for the session, and a
+@file{.dir-locals.el} file is never written: to make it permanent, set
+@code{coq-prog-name}.  The answer to @code{proof-prog-name-ask} becomes
+the choice of the project too.
 
 @node Opam-switch-mode support
 @section Opam-switch-mode support
