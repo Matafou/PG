@@ -724,13 +724,15 @@ directory variables of %s.  Continue? "
                  ""
                ", personal: do not version it"))))
 
-(defun coq-prog-menu-items (current action &optional usable suffix check)
+(defun coq-prog-menu-items (current action &optional usable suffix check
+                                    no-save)
   "Menu items choosing a Rocq, one per candidate, then another one.
 CURRENT is the Rocq program in use, selected.  ACTION is a function
 called with the Rocq program chosen.  USABLE, SUFFIX and CHECK are like
 in `coq-prog-read': the candidates not USABLE are inactive.  An item
 saves CURRENT for the project of the current buffer, see
-`coq-prog-save'."
+`coq-prog-save', unless NO-SAVE is non-nil: a string, why it is
+inactive."
   (let ((project (coq-project-id)))
     (append
      (mapcar (lambda (candidate)
@@ -750,8 +752,10 @@ saves CURRENT for the project of the current buffer, see
            "---"
            (vector "Save for the Project (personal)"
                    (lambda () (interactive) (coq-prog-save current project))
-                   :active (and current (coq-prog--project-directory project) t)
-                   :help (or (and (not (coq-prog--project-directory project))
+                   :active (and current (not no-save)
+                                (coq-prog--project-directory project) t)
+                   :help (or no-save
+                             (and (not (coq-prog--project-directory project))
                                   coq-prog--no-project-file)
                              (format "Save it for the next sessions in %s, \
 not to be versioned"

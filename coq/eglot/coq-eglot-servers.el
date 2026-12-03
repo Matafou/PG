@@ -168,10 +168,14 @@ See `coq-eglot-set-rocq'."
   "Menu items choosing a Rocq, see `coq-prog-menu-items'.
 CURRENT is the Rocq program in use, selected.  ACTION is a function
 called with the Rocq program chosen.  Those without a language server
-are inactive."
+are inactive.  In a pair of twins, CURRENT is not saved for the
+project: neither twin is known to be the reference or the trial."
   (coq-prog-menu-items current action #'coq-eglot-servers--usable-p
                        #'coq-eglot-servers--server-note
-                       #'coq-eglot-servers-check))
+                       #'coq-eglot-servers-check
+                       (and (buffer-live-p coq-eglot--twin)
+                            "Not between twins: which Rocq is the one \
+of the project?")))
 
 (defun coq-eglot-servers-menu (_items)
   "Submenu choosing the Rocq of the project of the script buffer.

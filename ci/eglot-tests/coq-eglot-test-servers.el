@@ -457,6 +457,22 @@ The text of a.v is the one of eglot_slow.v.  Bound to `this' and `twin'."
              (coq-eglot-twin-pair twin)
              ,@body))))))
 
+(defun rocq-save-item-active-p ()
+  "Non-nil if the menu item saving the Rocq of the project is active."
+  (rocq-menu-item-active-p
+   (car (last (coq-eglot-servers-menu-items (coq-eglot-lsp-rocq) #'ignore)))))
+
+(ert-deftest coq-eglot-servers-twins-no-save ()
+  "Between twins, the Rocq is not saved for the project, from either."
+  (with-project-twins nil
+    (should-not (rocq-save-item-active-p))
+    (with-current-buffer twin
+      (should-not (rocq-save-item-active-p)))
+    (coq-eglot-twin-unpair)
+    (should (rocq-save-item-active-p))
+    (with-current-buffer twin
+      (should (rocq-save-item-active-p)))))
+
 (defun twin-server (buffer)
   "The server of BUFFER, connected, or nil after 10 seconds."
   (with-current-buffer buffer

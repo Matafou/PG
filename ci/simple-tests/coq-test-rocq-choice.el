@@ -204,6 +204,26 @@ Without Coq running, nothing stops."
       (funcall (aref first 1))
       (should (equal chosen rocq)))))
 
+(ert-deftest coq-test-rocq-choice-menu-no-save ()
+  "The item saving the Rocq is inactive if asked, with the reason."
+  (coq-test-rocq-choice
+    (let ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir))))
+      (write-region "" nil (expand-file-name "_CoqProject" dir))
+      (coq-test-rocq-choice-visit (expand-file-name "x.v" dir)
+        (cl-letf (((symbol-function 'coq-prog--opam) #'ignore))
+          (let* ((exec-path nil)
+                 (save (lambda (&optional no-save)
+                         (append (seq-drop
+                                  (car (last (coq-prog-menu-items
+                                              rocq #'ignore nil nil nil
+                                              no-save)))
+                                  2)
+                                 nil))))
+            (should (plist-get (funcall save) :active))
+            (should-not (plist-get (funcall save "Not now") :active))
+            (should (equal (plist-get (funcall save "Not now") :help)
+                           "Not now"))))))))
+
 ;; Note: the buffer of `coq-test-rocq-choice-menu' visits no file, its
 ;; project has no directory: nothing to save.
 

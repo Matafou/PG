@@ -5976,8 +5976,12 @@ opam switches, the Rocq of the @code{PATH} and any other executable you
 designate, those without language server inactive.  The choice is
 common to both backends: the Rocq chosen for a project with one of them
 is the Rocq of the project with the other one too.  Choosing another
-Rocq restarts the server of the project, after confirmation if some files go back to their
-beginning; a @file{.dir-locals.el} file is never written.  Unless chosen
+Rocq restarts the server of the project, after confirmation if some
+files go back to their beginning; a @file{.dir-locals.el} file is never
+written.  @samp{Save for the Project (personal)} keeps it for the next
+sessions in @file{.dir-locals-2.el}, like with Proof General, but not
+between twins (@code{coq-eglot-twin-pair}): which one is the Rocq of
+the project?  Unless chosen
 in the menu, the Rocq of a project is fixed by its first server: an
 opam switch selected after visiting a file is taken into account, but
 not one selected later.  The compilation of the required libraries uses
