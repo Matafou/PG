@@ -1117,11 +1117,14 @@ edited sentence and the goals are displayed when the server is ready."
       ;; when it is cancelled first
       (should-not hover-answered))
     (should-not (coq-eglot-checking-p))
-    (accept-process-output nil 1)
+    ;; not a fixed delay: `accept-process-output' returns at the first
+    ;; output
+    (should (wait-until (lambda ()
+                          (string-match-p "\\`1 goal" (buffer-text "*goals*")))
+                        10))
     ;; just before the edited sentence
     (should (string-match-p "Proof\\.\\'"
-                            (buffer-substring (point-min) (coq-eglot-position))))
-    (should (string-match-p "\\`1 goal" (buffer-text "*goals*")))))
+                            (buffer-substring (point-min) (coq-eglot-position))))))
 
 (ert-deftest coq-eglot-queue ()
   "Moving forward during a check extends it, like the queue of Proof
