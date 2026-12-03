@@ -33,6 +33,7 @@
                 (file-name-directory (or load-file-name buffer-file-name)))))
 
 ;; (if t (require 'coq nil 'noerror))
+(require 'proof-site)                   ; proof-custom-initialize-checked
 (require 'coq-smie)
 (require 'coq-syntax)                   ;For font-lock-keywords
 (require 'pg-terminator)
@@ -99,9 +100,11 @@ Obsolete, use `coq-backend' instead."
 - `pg': the Proof General backend, running Coq in a shell.
 - nil: no interaction with Coq, edition only.
 This must be set before `coq-mode' is loaded, changing it afterwards
-has no effect until Emacs is restarted."
+has no effect until Emacs is restarted.  Another value is an error,
+like a typo: warned, there is no interaction with Coq."
   :type '(choice (const :tag "Proof General" pg)
-                 (const :tag "None" nil)))
+                 (const :tag "None" nil))
+  :initialize #'proof-custom-initialize-checked)
 
 ;; The double hit is generic, see pg-terminator.el.  Here for both
 ;; backends.

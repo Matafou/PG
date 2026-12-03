@@ -142,6 +142,23 @@ proof-site.el couldn't know where it was executed from.")
   "Add DIR to `load-path' if not contained already."
   (add-to-list 'load-path dir))
 
+(defun proof-custom-initialize-checked (symbol exp)
+  "Initialize SYMBOL like `custom-initialize-reset', then check its value.
+An :initialize function of `defcustom'.  EXP is the standard value.
+Warn if the value does not match the :type, like one set by `setq' with
+a typo before the `defcustom', which customize does not check."
+  (custom-initialize-reset symbol exp)
+  (let ((type (get symbol 'custom-type))
+        (value (default-value symbol)))
+    (when (and type
+               (not (widget-apply (widget-convert type) :match value)))
+      (display-warning
+       'proof-general
+       (format-message "Value `%S' of `%s' does not match its type %S, \
+see its documentation"
+                       value symbol type)
+       :error))))
+
 (proof-add-to-load-path (expand-file-name "generic/" proof-home-directory))
 (proof-add-to-load-path (expand-file-name "lib/" proof-home-directory))
 
