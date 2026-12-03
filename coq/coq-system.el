@@ -399,6 +399,8 @@ LOADPATH, CURRENT-DIRECTORY, PRE-V85: see `coq-coqc-prog-args'."
 ;; `coq-prog-name', even when set by a .dir-locals.el file, which is
 ;; neither written nor changed.  The backends choose with the commands
 ;; `coq-set-rocq' (Proof General) and `coq-eglot-set-rocq' (Eglot).
+;; For the next sessions, `coq-prog-save' sets `coq-prog-name' in the
+;; personal file .dir-locals-2.el of the project, not versioned.
 
 (defconst coq-prog--names '("rocq" "coqtop")
   "Names of the Rocq program, tried in this order.")
@@ -587,26 +589,165 @@ another executable, see `coq-prog-read-executable'."
         (coq-prog-read-executable check)
       (cdr (assoc choice candidates)))))
 
+(defconst coq-prog--personal-file ".dir-locals-2.el"
+  "Personal file of directory variables, read after .dir-locals.el.
+Meant not to be versioned, see `coq-prog-save'.  Emacs 26 or later.")
+
+(defun coq-prog--project-directory (project)
+  "Directory of PROJECT, see `coq-project-id', or nil.
+Its root, or the directory of its file if it is a project of its own."
+  (cond ((directory-name-p project) project)
+        ((file-name-absolute-p project) (file-name-directory project))))
+
+(defun coq-prog--dir-locals-directory (dir)
+  "Directory of the directory variables of the files of DIR, or nil.
+Emacs reads those of the closest directory only."
+  (let ((found (dir-locals-find-file (expand-file-name "_" dir))))
+    (if (consp found) (car found) found)))
+
+(defun coq-prog--read-settings (file)
+  "The directory variables of FILE, a list, nil if FILE is absent or empty.
+Signal a user error if FILE is not a list."
+  (when (file-exists-p file)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (forward-comment (buffer-size))
+      (unless (eobp)
+        (let ((settings (condition-case nil
+                            (let ((read-circle nil)) (read (current-buffer)))
+                          (error 'invalid))))
+          (if (listp settings)
+              settings
+            (user-error "Coq: %s is not a list of settings, not changed"
+                        file)))))))
+
+(defun coq-prog--git (dir &rest args)
+  "Output lines of git with ARGS in DIR, or nil if git is absent or fails."
+  (let ((default-directory dir))
+    (and (executable-find "git")
+         (ignore-errors (apply #'process-lines "git" args)))))
+
+(defun coq-prog--exclude-file (dir)
+  "The personal exclusion file of the git repository of DIR, or nil.
+Its info/exclude, not versioned, unlike .gitignore."
+  (let ((exclude (car (coq-prog--git dir "rev-parse" "--git-path"
+                                     "info/exclude"))))
+    (and exclude (expand-file-name exclude dir))))
+
+(defun coq-prog--ignored-p (file)
+  "Non-nil if git ignores FILE."
+  (let ((default-directory (file-name-directory file)))
+    (and (executable-find "git")
+         (eq 0 (ignore-errors
+                 (process-file "git" nil nil nil "check-ignore" "-q" file))))))
+
+(defun coq-prog--exclude (file)
+  "Offer to exclude FILE, a personal file, from its git repository.
+In the personal exclusion file, see `coq-prog--exclude-file', with all
+the files of the same name.  Return non-nil if FILE is not versioned:
+excluded, ignored, or out of any repository."
+  (let* ((dir (file-name-directory file))
+         (exclude (coq-prog--exclude-file dir))
+         (name (file-name-nondirectory file)))
+    (cond
+     ((or (not exclude) (coq-prog--ignored-p file)) t)
+     ((y-or-n-p (format "Coq: exclude %s from git in %s, not versioned? "
+                        name (abbreviate-file-name exclude)))
+      (make-directory (file-name-directory exclude) t)
+      (with-temp-buffer
+        (when (file-exists-p exclude)
+          (insert-file-contents exclude)
+          (goto-char (point-max))
+          (unless (bolp) (insert "\n")))
+        (insert name "\n")
+        (write-region nil nil exclude nil 'silent))
+      t))))
+
+(defun coq-prog-save (program &optional project)
+  "Save PROGRAM as the Rocq of PROJECT for the next sessions.
+PROJECT defaults to the one of the current buffer, see `coq-project-id'.
+Set `coq-prog-name' for `coq-mode' in the personal file of directory
+variables .dir-locals-2.el of its root directory, or of the directory
+of its file if it is a project of its own: meant not to be versioned,
+for you only.  Emacs asks whether to apply it, since it runs a
+program.  The other settings of the file are kept, not its comments.
+Ask confirmation if the file hides the directory variables of a parent
+directory: Emacs reads those of the closest directory only.  Offer to
+exclude it from git in the personal exclusion file of the repository,
+.git/info/exclude, unless git ignores it already."
+  (when (version< emacs-version "26")
+    (user-error "Coq: Emacs 26 or later is needed to read %s"
+                coq-prog--personal-file))
+  (let* ((project (or project (coq-project-id)))
+         (dir (or (coq-prog--project-directory project)
+                  (user-error "Coq: %s is not in a directory"
+                              (coq-project-name project))))
+         (file (expand-file-name coq-prog--personal-file dir))
+         (buffer (find-buffer-visiting file))
+         (closest (coq-prog--dir-locals-directory dir))
+         (settings (coq-prog--read-settings file))
+         (mode (assq 'coq-mode settings)))
+    (when (and buffer (buffer-modified-p buffer))
+      (user-error "Coq: save or revert %s first" file))
+    (when (and closest (not (file-equal-p closest dir))
+               (not (yes-or-no-p
+                     (format "Coq: the files of %s will no longer use the \
+directory variables of %s.  Continue? "
+                             (abbreviate-file-name dir)
+                             (abbreviate-file-name closest)))))
+      (user-error "Coq: Rocq not saved"))
+    (setq settings
+          (append (remq mode settings)
+                  (list (cons 'coq-mode
+                              (cons (cons 'coq-prog-name program)
+                                    (seq-remove
+                                     (lambda (setting)
+                                       (eq (car-safe setting) 'coq-prog-name))
+                                     (cdr mode)))))))
+    (with-temp-file file
+      (insert ";;; Personal directory variables  -*- no-byte-compile: t -*-\n"
+              ";;; Not to be versioned, see (info \"(emacs) Directory Variables\")\n\n")
+      (let ((print-length nil) (print-level nil))
+        (pp settings (current-buffer))))
+    (when buffer
+      (with-current-buffer buffer (revert-buffer t t t)))
+    (message "Coq: %s saved as the Rocq of %s in %s%s"
+             (coq-prog-label program) (coq-project-name project)
+             (abbreviate-file-name file)
+             (if (coq-prog--exclude file)
+                 ""
+               ", personal: do not version it"))))
+
 (defun coq-prog-menu-items (current action &optional usable suffix check)
   "Menu items choosing a Rocq, one per candidate, then another one.
 CURRENT is the Rocq program in use, selected.  ACTION is a function
 called with the Rocq program chosen.  USABLE, SUFFIX and CHECK are like
-in `coq-prog-read': the candidates not USABLE are inactive."
-  (append
-   (mapcar (lambda (candidate)
-             (let ((program (cdr candidate)))
-               (vector (coq-prog-describe (car candidate) program suffix)
-                       (lambda () (interactive) (funcall action program))
-                       :style 'radio
-                       :selected (coq-prog-same-p program current)
-                       :active (or (not usable)
-                                   (and (funcall usable program) t)))))
-           (coq-prog-candidates))
-   (list "---"
-         (vector coq-prog--other
-                 (lambda () (interactive)
-                   (funcall action (coq-prog-read-executable check))))
-         ["Look Again for Installations" coq-prog-rescan])))
+in `coq-prog-read': the candidates not USABLE are inactive.  An item
+saves CURRENT for the project of the current buffer, see
+`coq-prog-save'."
+  (let ((project (coq-project-id)))
+    (append
+     (mapcar (lambda (candidate)
+               (let ((program (cdr candidate)))
+                 (vector (coq-prog-describe (car candidate) program suffix)
+                         (lambda () (interactive) (funcall action program))
+                         :style 'radio
+                         :selected (coq-prog-same-p program current)
+                         :active (or (not usable)
+                                     (and (funcall usable program) t)))))
+             (coq-prog-candidates))
+     (list "---"
+           (vector coq-prog--other
+                   (lambda () (interactive)
+                     (funcall action (coq-prog-read-executable check))))
+           ["Look Again for Installations" coq-prog-rescan]
+           "---"
+           (vector "Save for the Project (personal)"
+                   (lambda () (interactive) (coq-prog-save current project))
+                   :active (and current (coq-prog--project-directory project) t)
+                   :help (format "Save it for the next sessions in %s, \
+not to be versioned"
+                                 coq-prog--personal-file))))))
 
 (defun coq-project-prog (&optional project)
   "Rocq program of PROJECT for the session, or nil.

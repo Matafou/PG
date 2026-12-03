@@ -5831,9 +5831,30 @@ Again for Installations} takes a new opam switch into account.
 Choosing another Rocq stops Coq if it runs for a file of the project,
 after confirmation if the file goes back to its beginning: the next
 command starts the new Rocq.  The choice holds for the session, and a
-@file{.dir-locals.el} file is never written: to make it permanent, set
-@code{coq-prog-name}.  The answer to @code{proof-prog-name-ask} becomes
-the choice of the project too.
+@file{.dir-locals.el} file is never written.  The answer to
+@code{proof-prog-name-ask} becomes the choice of the project too.
+
+@findex coq-save-rocq
+@cindex .dir-locals-2.el
+To keep the Rocq of a project for the next sessions, @samp{Save for
+the Project (personal)} (command @code{coq-save-rocq}) sets
+@code{coq-prog-name} in the file @file{.dir-locals-2.el} of the root
+of the project, or of the directory of a file without project file
+(Emacs 26 or later).  This file of directory variables is read after
+@file{.dir-locals.el} and is meant to be personal: do not version it,
+since the Rocq installed differs from one user to the other.  Unless git
+ignores it already, you are offered to exclude it in
+@file{.git/info/exclude}, the personal exclusions of the repository,
+not versioned unlike @file{.gitignore}.  Emacs asks whether to apply it,
+since it runs a program; answer @kbd{!} to stop asking.  Beware that
+Emacs reads the directory variables of the closest directory only:
+creating this file in the root of the project hides those of a parent
+directory, you are asked for confirmation.  Other personal settings,
+like options of Rocq you do not want to version, may go in this file
+too, by hand (@pxref{Directory Variables,,, emacs, The GNU Emacs
+Manual}); the options shared by the users of a project go in its
+@file{_CoqProject}.  Writing @code{coq-prog-name} in a file variable of
+a script still works, but it is not personal.
 
 @node Opam-switch-mode support
 @section Opam-switch-mode support
