@@ -22,6 +22,7 @@
 (require 'jsonrpc)
 (require 'subr-x)                       ; hash-table-keys
 (require 'coq-system)                   ; coq-project-filename
+(require 'coq-prog)                     ; choosing Rocq
 (require 'coq-project)                  ; coq-include-options
 
 ;; Private symbols of Eglot and jsonrpc used in this file.  When Eglot

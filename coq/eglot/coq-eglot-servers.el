@@ -15,10 +15,9 @@
 ;; designated by its program rocq (or coqtop), like `coq-prog-name' for
 ;; Proof General; its language server is next to it, or else in
 ;; `exec-path' if installed with the same version of Rocq, see
-;; `coq-eglot-lsp-server-program'.  The candidates and
-;; the Rocq chosen for a project are common to the backends, see
-;; "Choosing Rocq" in coq-system.el: those without any language server
-;; cannot be chosen.
+;; `coq-eglot-lsp-server-program'.  The candidates and the Rocq chosen
+;; for a project are common to the backends, see coq-prog.el: those
+;; without any language server cannot be chosen.
 ;;
 ;; The Rocq is a setting of the project, see `coq-eglot-lsp-project':
 ;; all the files of a project are checked by the same Rocq, which
@@ -38,13 +37,14 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'coq-system)
+(require 'coq-prog)
 (require 'coq-eglot)
 
 ;;; Installations
 
 ;; The candidates, their labels and versions, and how to ask one are
-;; common to the backends, see "Choosing Rocq" in coq-system.el: here
-;; is what the language server adds.
+;; common to the backends, see coq-prog.el: here is what the language
+;; server adds.
 
 (defun coq-eglot-servers--usable-p (rocq)
   "Non-nil if the Rocq program ROCQ has a language server.
