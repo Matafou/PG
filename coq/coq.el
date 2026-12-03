@@ -51,6 +51,7 @@
 
 (require 'proof)
 (require 'coq-system)                   ; load path, option, project file etc.
+(require 'coq-prog)                     ; choosing Rocq
 (require 'coq-syntax)                   ; font-lock, syntax categories (tactics, commands etc)
 (require 'coq-templates)                ; menu of the insertions
 (require 'coq-compile-common)           ; menu of the compilation
@@ -2400,7 +2401,7 @@ correct in the new scripting buffer."
 
 (add-hook 'proof-deactivate-scripting-hook #'coq-kill-proof-shell t)
 
-;;; Choosing Rocq, see "Choosing Rocq" in coq-system.el
+;;; Choosing Rocq, see coq-prog.el
 
 (defun coq-set-rocq (rocq)
   "Check the files of the project of the current buffer with ROCQ.

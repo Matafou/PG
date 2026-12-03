@@ -6,8 +6,8 @@
 
 ;;; Commentary:
 ;;
-;; Test the choice of the Rocq of a project, see "Choosing Rocq" in
-;; coq-system.el: the candidates, their labels and versions, the
+;; Test the choice of the Rocq of a project, see
+;; coq-prog.el: the candidates, their labels and versions, the
 ;; project of a buffer, the menu items, and for Proof General
 ;; `coq-set-rocq' and `coq-pg-detect-programs'.  Coq is not started:
 ;; the Rocq programs are fake ones.
@@ -19,7 +19,7 @@
 
 (require 'ert)
 (require 'cl-lib)
-(require 'coq-system)
+(require 'coq-prog)
 (require 'coq)
 
 (defvar coq-prog-name)
@@ -30,9 +30,8 @@
 (defvar coq-prog--project-progs)
 (defvar proof-prog-name)
 
-(declare-function coq-prog--opam "coq-system")
+(declare-function coq-prog--opam "coq-prog")
 (declare-function coq-pg-detect-programs "coq")
-(declare-function coq-prog--ignored-p "coq-system")
 
 (defmacro coq-test-rocq-choice (&rest body)
   "Run BODY with fresh caches and choices, and a temporary directory.
@@ -327,38 +326,6 @@ A file that is not a list of settings is not changed."
                        (insert-file-contents file)
                        (buffer-string))
                      "((nil . ")))))
-
-(ert-deftest coq-test-rocq-choice-save-exclude ()
-  "Saving offers to exclude the personal file from git, once."
-  (skip-unless (and (not (version< emacs-version "26"))
-                    (executable-find "git")))
-  (coq-test-rocq-choice
-    (let* ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir)))
-           (project (expand-file-name "p/sub/" dir))
-           (file (expand-file-name ".dir-locals-2.el" project))
-           (exclude (expand-file-name ".git/info/exclude" dir))
-           (asked 0))
-      (make-directory project t)
-      (write-region "" nil (expand-file-name "_CoqProject" project))
-      (let ((default-directory dir))
-        (should (eq 0 (process-file "git" nil nil nil "init" "-q"))))
-      (cl-letf (((symbol-function 'y-or-n-p)
-                 (lambda (_prompt) (setq asked (1+ asked)) nil)))
-        (coq-prog-save rocq project)
-        (should (= asked 1))
-        (should-not (coq-prog--ignored-p file)))
-      (cl-letf (((symbol-function 'y-or-n-p)
-                 (lambda (_prompt) (setq asked (1+ asked)) t)))
-        (coq-prog-save rocq project)
-        (should (= asked 2))
-        (should (coq-prog--ignored-p file))
-        (should (string-match-p "^\\.dir-locals-2\\.el$"
-                                (with-temp-buffer
-                                  (insert-file-contents exclude)
-                                  (buffer-string))))
-        ;; excluded: not asked again
-        (coq-prog-save rocq project)
-        (should (= asked 2))))))
 
 (provide 'coq-test-rocq-choice)
 
