@@ -57,7 +57,11 @@ the Git ChangeLog, the GitHub repo https://github.com/ProofGeneral/PG
     the Rocq of the project of the current file for the session,
     among the opam switches, the one of the PATH and any executable:
     all the files under the same _CoqProject are checked by the same
-    Rocq.  See "Choosing Rocq" in the manual.
+    Rocq.  Its entry "Save for the Project (personal)" (command
+    `coq-save-rocq') keeps it for the next sessions in the personal
+    file .dir-locals-2.el of the project, not to be versioned, and
+    offers to exclude it in .git/info/exclude.  See
+    "Choosing Rocq" in the manual.
 *** The failed command and the location of the error in the script
     have their own faces: `coq-error-sentence-face', which inherits
     from `next-error', instead of `proof-boring-face', and
@@ -114,7 +118,9 @@ the Git ChangeLog, the GitHub repo https://github.com/ProofGeneral/PG
 *** New option `coq-backend' choosing how Coq mode interacts with Coq:
     `pg' (Proof General, the default) or nil (edition only, without
     loading the Proof General machinery).  It replaces `coq-use-pg',
-    now obsolete, which still gives its default value.
+    now obsolete, which still gives its default value.  Another
+    value, like a typo, is reported as an error when the first Coq
+    file is visited.
 *** The goals after the first one are folded to a line giving their
     number, with the number of unfocused goals if Coq displays them.
     Click on the line or type RET on it to unfold them, see
