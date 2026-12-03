@@ -5831,8 +5831,9 @@ command starts the new Rocq.  The choice holds for the session, and a
 To keep the Rocq of a project for the next sessions, @samp{Save for
 the Project (personal)} (command @code{coq-save-rocq}) sets
 @code{coq-prog-name} in the file @file{.dir-locals-2.el} of the root
-of the project, or of the directory of a file without project file
-(Emacs 26 or later).  This file of directory variables is read after
+of the project (Emacs 26 or later).  Not for a file without project
+file: its directory variables would apply to every Coq file below its
+directory, create a @file{_CoqProject}, even empty, instead.  This file of directory variables is read after
 @file{.dir-locals.el} and is meant to be personal: do not version it,
 since the Rocq installed differs from one user to the other.  Unless git
 ignores it already, you are offered to exclude it in

@@ -241,16 +241,22 @@ The other settings are kept, and the files of the project use it."
         (should (equal (coq-prog-of-project) rocq))))))
 
 (ert-deftest coq-test-rocq-choice-save-alone ()
-  "The Rocq of a file without project file is saved in its directory."
+  "The Rocq of a file without project file is not saved.
+Its directory variables would apply to every Coq file below."
   (skip-unless (not (version< emacs-version "26")))
   (coq-test-rocq-choice
-    (let ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir)))
-          (enable-local-variables :all))
+    (let ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir))))
       (coq-test-rocq-choice-visit (expand-file-name "x.v" dir)
-        (coq-prog-save rocq))
-      (should (equal (coq-test-rocq-choice-settings
-                      (expand-file-name ".dir-locals-2.el" dir))
-                     `((coq-mode (coq-prog-name . ,rocq))))))))
+        (should-error (coq-prog-save rocq) :type 'user-error)
+        (let ((item (car (last (cl-letf (((symbol-function 'coq-prog--opam)
+                                          #'ignore))
+                                 (let ((exec-path nil))
+                                   (coq-prog-menu-items rocq #'ignore)))))))
+          (should-not (plist-get (append (seq-drop item 2) nil) :active))
+          (should (string-match-p "No project file"
+                                  (plist-get (append (seq-drop item 2) nil)
+                                             :help)))))
+      (should-not (file-exists-p (expand-file-name ".dir-locals-2.el" dir))))))
 
 (ert-deftest coq-test-rocq-choice-save-checks ()
   "Saving asks before hiding the directory variables of a parent.
