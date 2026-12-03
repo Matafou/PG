@@ -5834,8 +5834,10 @@ the Project (personal)} (command @code{coq-save-rocq}) sets
 of the project, or of the directory of a file without project file
 (Emacs 26 or later).  This file of directory variables is read after
 @file{.dir-locals.el} and is meant to be personal: do not version it,
-add it to @file{.gitignore} for instance, since the Rocq installed
-differs from one user to the other.  Emacs asks whether to apply it,
+since the Rocq installed differs from one user to the other.  Unless git
+ignores it already, you are offered to exclude it in
+@file{.git/info/exclude}, the personal exclusions of the repository,
+not versioned unlike @file{.gitignore}.  Emacs asks whether to apply it,
 since it runs a program; answer @kbd{!} to stop asking.  Beware that
 Emacs reads the directory variables of the closest directory only:
 creating this file in the root of the project hides those of a parent

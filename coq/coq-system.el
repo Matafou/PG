@@ -621,12 +621,47 @@ Signal a user error if FILE is not a list."
             (user-error "Coq: %s is not a list of settings, not changed"
                         file)))))))
 
+(defun coq-prog--git (dir &rest args)
+  "Output lines of git with ARGS in DIR, or nil if git is absent or fails."
+  (let ((default-directory dir))
+    (and (executable-find "git")
+         (ignore-errors (apply #'process-lines "git" args)))))
+
+(defun coq-prog--exclude-file (dir)
+  "The personal exclusion file of the git repository of DIR, or nil.
+Its info/exclude, not versioned, unlike .gitignore."
+  (let ((exclude (car (coq-prog--git dir "rev-parse" "--git-path"
+                                     "info/exclude"))))
+    (and exclude (expand-file-name exclude dir))))
+
 (defun coq-prog--ignored-p (file)
   "Non-nil if git ignores FILE."
   (let ((default-directory (file-name-directory file)))
     (and (executable-find "git")
          (eq 0 (ignore-errors
                  (process-file "git" nil nil nil "check-ignore" "-q" file))))))
+
+(defun coq-prog--exclude (file)
+  "Offer to exclude FILE, a personal file, from its git repository.
+In the personal exclusion file, see `coq-prog--exclude-file', with all
+the files of the same name.  Return non-nil if FILE is not versioned:
+excluded, ignored, or out of any repository."
+  (let* ((dir (file-name-directory file))
+         (exclude (coq-prog--exclude-file dir))
+         (name (file-name-nondirectory file)))
+    (cond
+     ((or (not exclude) (coq-prog--ignored-p file)) t)
+     ((y-or-n-p (format "Coq: exclude %s from git in %s, not versioned? "
+                        name (abbreviate-file-name exclude)))
+      (make-directory (file-name-directory exclude) t)
+      (with-temp-buffer
+        (when (file-exists-p exclude)
+          (insert-file-contents exclude)
+          (goto-char (point-max))
+          (unless (bolp) (insert "\n")))
+        (insert name "\n")
+        (write-region nil nil exclude nil 'silent))
+      t))))
 
 (defun coq-prog-save (program &optional project)
   "Save PROGRAM as the Rocq of PROJECT for the next sessions.
@@ -637,7 +672,9 @@ of its file if it is a project of its own: meant not to be versioned,
 for you only.  Emacs asks whether to apply it, since it runs a
 program.  The other settings of the file are kept, not its comments.
 Ask confirmation if the file hides the directory variables of a parent
-directory: Emacs reads those of the closest directory only."
+directory: Emacs reads those of the closest directory only.  Offer to
+exclude it from git in the personal exclusion file of the repository,
+.git/info/exclude, unless git ignores it already."
   (when (version< emacs-version "26")
     (user-error "Coq: Emacs 26 or later is needed to read %s"
                 coq-prog--personal-file))
@@ -677,9 +714,9 @@ directory variables of %s.  Continue? "
     (message "Coq: %s saved as the Rocq of %s in %s%s"
              (coq-prog-label program) (coq-project-name project)
              (abbreviate-file-name file)
-             (if (coq-prog--ignored-p file)
+             (if (coq-prog--exclude file)
                  ""
-               ", personal: do not version it (.gitignore)"))))
+               ", personal: do not version it"))))
 
 (defun coq-prog-menu-items (current action &optional usable suffix check)
   "Menu items choosing a Rocq, one per candidate, then another one.
