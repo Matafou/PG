@@ -121,11 +121,11 @@ response buffers are killed.  Killing a twin unpairs."
 
 (ert-deftest coq-eglot-twin-server-label ()
   "The mode line shows the opam switch of the Rocq of a twin."
-  (should (equal (coq-eglot-servers-label "/home/u/.opam/rocq-9.2/bin/rocq")
+  (should (equal (coq-prog-label "/home/u/.opam/rocq-9.2/bin/rocq")
                  "rocq-9.2"))
-  (should (equal (coq-eglot-servers-label "/p/proj/_opam/bin/rocq") "proj"))
-  (should (equal (coq-eglot-servers-label "/usr/bin/coqtop") "coqtop"))
-  (should (equal (coq-eglot-servers-label "rocq") "rocq")))
+  (should (equal (coq-prog-label "/p/proj/_opam/bin/rocq") "proj"))
+  (should (equal (coq-prog-label "/usr/bin/coqtop") "coqtop"))
+  (should (equal (coq-prog-label "rocq") "rocq")))
 
 (ert-deftest coq-eglot-twin-other-rocq ()
   "A twin in another project checked by another Rocq: the Rocq of its
@@ -135,7 +135,7 @@ _CoqProject, eglot_test.v is in another project."
   (let ((twin nil))
     (with-test-file
       (let ((rocq (other-rocq))
-            (program (coq-eglot-lsp--program-file
+            (program (coq-prog-file
                       (car (coq-eglot-lsp-server-command)))))
         (skip-unless rocq)
         (unwind-protect
@@ -154,13 +154,13 @@ _CoqProject, eglot_test.v is in another project."
                 (should (wait-until #'coq-eglot-lsp-current-server 10))
                 (should (equal (server-program) (server-of rocq)))
                 (should (string-search
-                         (format "[%s]" (coq-eglot-servers-label rocq))
+                         (format "[%s]" (coq-prog-label rocq))
                          (coq-eglot--lighter)))
                 (run #'coq-eglot-process-buffer)
                 (should (string-match-p
                          (format "/%s/lib/"
                                  (regexp-quote
-                                  (coq-eglot-servers-label rocq)))
+                                  (coq-prog-label rocq)))
                          (car (lsp-query
                                (point-max)
                                "Locate Library Corelib.Init.Prelude.")))))

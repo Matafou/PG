@@ -136,7 +136,7 @@ project, not those of `exec-path'."
         (should (equal (file-name-directory (coq--dependency-analyzer))
                        (file-name-directory rocq)))
         (should (local-variable-p 'coq-autodetected-version))
-        (should (equal (coq-version) (coq-eglot-compile-rocq-version rocq)))
+        (should (equal (coq-version) (coq-prog-version rocq)))
         ;; set again for another Rocq
         (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) nil)
         (coq-eglot-compile--set-programs)
@@ -182,18 +182,48 @@ then the one of `coq-prog-name' set by the user, then the one of
                     (should-not (coq-eglot-lsp-foreign-p)))
                 (kill-local-variable 'coq-prog-name)))))))))
 
+(ert-deftest coq-eglot-servers-common-choice ()
+  "The Rocq chosen for a project is common to the backends: the project
+of a buffer is the one of `coq-project-id' for Proof General."
+  (with-project '(("a.v" . "Definition a := 0.\n")
+                  ("sub/b.v" . "Definition b := 0.\n"))
+    (let ((sh (executable-find "sh"))
+          (cat (executable-find "cat")))
+      (with-current-buffer (visit "sub/b.v")
+        (should (equal (coq-eglot-lsp--common-project (coq-eglot-lsp-project-id))
+                       (coq-project-id)))
+        (should (equal (coq-eglot-lsp-project-name) (abbreviate-file-name dir)))
+        ;; chosen with Eglot: Proof General follows
+        (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) sh)
+        (should (equal (coq-project-prog) sh))
+        (should (equal (coq-prog-of-project) sh)))
+      (with-current-buffer (visit "a.v")
+        ;; chosen with Proof General: Eglot follows
+        (coq-set-project-prog (coq-project-id) cat)
+        (should (equal (coq-eglot-lsp-rocq) cat)))))
+  ;; an isolated file
+  (let ((file (make-temp-file "coq-eglot-isolated-" nil ".v")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect file)
+          (unwind-protect
+              (should (equal (coq-eglot-lsp--common-project
+                              (coq-eglot-lsp-project-id))
+                             (coq-project-id)))
+            (kill-buffer)))
+      (delete-file file))))
+
 (ert-deftest coq-eglot-servers-same-rocq ()
   "The same executable through other names is the same Rocq."
   (let ((sh (file-truename (executable-find "sh"))))
-    (should (coq-eglot-lsp-same-rocq-p "sh" sh))
-    (should-not (coq-eglot-lsp-same-rocq-p "sh" "cat"))
+    (should (coq-prog-same-p "sh" sh))
+    (should-not (coq-prog-same-p "sh" "cat"))
     ;; a Rocq not found
-    (should-not (coq-eglot-lsp-same-rocq-p "sh" nil))
-    (should-not (coq-eglot-lsp-same-rocq-p nil "sh"))))
+    (should-not (coq-prog-same-p "sh" nil))
+    (should-not (coq-prog-same-p nil "sh"))))
 
 (defun rocq-menu-item (rocq)
   "The menu item choosing the Rocq program ROCQ, designated alone."
-  (let ((coq-eglot-servers--designated (list rocq)))
+  (let ((coq-prog--designated (list rocq)))
     (car (coq-eglot-servers-menu-items nil #'ignore))))
 
 (defun rocq-menu-item-active-p (item)
@@ -278,7 +308,7 @@ than the Rocq of its project, and only then."
     (puthash 'project "/my/rocq" coq-eglot-lsp--server-rocqs)
     (cl-letf (((symbol-function 'eglot--project) (lambda (_) 'project))
               ((symbol-function 'jsonrpc--process) (lambda (_) nil))
-              ((symbol-function 'coq-eglot-compile-rocq-version)
+              ((symbol-function 'coq-prog-version)
                (lambda (rocq) (and (equal rocq "/my/rocq") "9.0.0")))
               ((symbol-function 'display-warning)
                (lambda (_type message &rest _) (push message warnings))))
@@ -319,7 +349,7 @@ to it."
                                 coq-eglot-lsp--server-rocqs)
                        rocq))
         (should (equal versions
-                       (list (coq-eglot-compile-rocq-version rocq))))))))
+                       (list (coq-prog-version rocq))))))))
 
 (ert-deftest coq-eglot-servers-ask ()
   "With `proof-prog-name-ask', the Rocq of the project is asked when its
@@ -343,7 +373,7 @@ buffers of the project then use it."
   (skip-unless-server)
   (with-project '(("a.v" . "Definition a := 0.\n"))
     (with-current-buffer (visit "a.v")
-      (let ((rocq (coq-eglot-lsp--program-file (coq-eglot-lsp-rocq))))
+      (let ((rocq (coq-prog-file (coq-eglot-lsp-rocq))))
         (without-user-rocq
           (let ((exec-path nil))
             (should-error (coq-eglot-lsp-default-rocq) :type 'user-error)
@@ -464,7 +494,7 @@ its own, unless it requires a library of the project.  Unpaired, it
 shares the server of the project again."
   (with-project-twins "Definition b := 0.\n"
     (let ((rocq (other-rocq))
-          (program (coq-eglot-lsp--program-file
+          (program (coq-prog-file
                     (car (coq-eglot-lsp-server-command)))))
       (skip-unless rocq)
       (coq-eglot-twin-set-rocq rocq)
@@ -511,7 +541,7 @@ confirmation if one has a processed part."
           (rocq nil) (program nil) (asked nil))
       (with-current-buffer a
         (setq rocq (other-rocq)
-              program (coq-eglot-lsp--program-file (coq-eglot-lsp-rocq)))
+              program (coq-prog-file (coq-eglot-lsp-rocq)))
         (skip-unless rocq)
         (run #'coq-eglot-process-buffer)
         (should (> (coq-eglot-position) (point-min)))
@@ -523,7 +553,7 @@ confirmation if one has a processed part."
         (should-not (string-search "b.v" asked))
         (should (> (coq-eglot-position) (point-min)))
         ;; fixed by its first server
-        (should (coq-eglot-lsp-same-rocq-p
+        (should (coq-prog-same-p
                  (coq-eglot-lsp-project-rocq (cons 'transient dir))
                  program))
         ;; accepted

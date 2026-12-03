@@ -14,17 +14,17 @@
 ;; Which Rocq checks the script buffers: an installation of Rocq is
 ;; designated by its program rocq (or coqtop), like `coq-prog-name' for
 ;; Proof General; its language server is next to it, or else in
-;; `exec-path', see `coq-eglot-lsp-server-program'.  The candidates are
-;; those of the opam switches, if opam is installed, the one found in
-;; `exec-path', and the executables designated during the session.
-;; Those without any language server cannot be chosen.
+;; `exec-path', see `coq-eglot-lsp-server-program'.  The candidates and
+;; the Rocq chosen for a project are common to the backends, see
+;; "Choosing Rocq" in coq-system.el: those without any language server
+;; cannot be chosen.
 ;;
 ;; The Rocq is a setting of the project, see `coq-eglot-lsp-project':
 ;; all the files of a project are checked by the same Rocq, which
 ;; compiles their libraries; an isolated file is a project of its own.
 ;; Unless chosen, the Rocq of a project is the one of `coq-prog-name'
 ;; if set by the user, or else of `exec-path', until its first server
-;; starts, see `coq-eglot-lsp--project-rocqs': an opam switch selected
+;; starts, see `coq-eglot-lsp-project-rocq': an opam switch selected
 ;; after visiting a file is taken into account.  Choosing another one
 ;; stops the server of the project, after confirmation if some buffers
 ;; go back to their beginning.  The choice holds for the session: a
@@ -36,120 +36,32 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'coq-system)
 (require 'coq-eglot)
 
 ;;; Installations
 
-(defvar coq-eglot-servers--designated nil
-  "Rocq programs designated during the session, file names.
-The most recent first, see `coq-eglot-servers-read'.")
+;; The candidates, their labels and versions, and how to ask one are
+;; common to the backends, see "Choosing Rocq" in coq-system.el: here
+;; is what the language server adds.
 
-(defvar coq-eglot-servers--candidates 'unknown
-  "Cache of `coq-eglot-servers-candidates', or `unknown'.
-See `coq-eglot-servers-rescan'.")
+(defun coq-eglot-servers--usable-p (rocq)
+  "Non-nil if the Rocq program ROCQ has a language server.
+See `coq-eglot-lsp-server-program'."
+  (and (coq-eglot-lsp-server-program rocq) t))
 
-(defconst coq-eglot-servers--rocq-names '("rocq" "coqtop")
-  "Names of the Rocq program, tried in this order.")
+(defun coq-eglot-servers--server-note (rocq)
+  "Where the language server of the Rocq program ROCQ is, for menus.
+Nothing if it is next to ROCQ or set by `coq-eglot-server-program'."
+  (cond
+   ((not (coq-eglot-lsp-server-program rocq)) ", no language server")
+   ((or coq-eglot-server-program (coq-eglot-lsp-server-next-to rocq)) "")
+   (t ", language server of exec-path")))
 
-(defun coq-eglot-servers--program-in (bin)
-  "The first of rocq and coqtop in directory BIN, or nil."
-  (seq-find #'file-executable-p
-            (mapcar (lambda (name) (expand-file-name name bin))
-                    coq-eglot-servers--rocq-names)))
-
-(defun coq-eglot-servers--opam (&rest args)
-  "Output lines of opam with ARGS, or nil if opam is absent or fails."
-  (and (executable-find "opam")
-       (ignore-errors (apply #'process-lines "opam" args))))
-
-(defun coq-eglot-servers--opam-rocqs ()
-  "Rocq programs of the opam switches, a list of (LABEL . FILE).
-LABEL is the name of the switch, or the directory of a local switch."
-  (let ((root (car (coq-eglot-servers--opam "var" "root"))))
-    (delq nil
-          (mapcar (lambda (switch)
-                    (let* ((local (file-name-absolute-p switch))
-                           (prefix (if local
-                                       (expand-file-name "_opam" switch)
-                                     (and root (expand-file-name switch root))))
-                           (program (and prefix
-                                         (coq-eglot-servers--program-in
-                                          (expand-file-name "bin" prefix)))))
-                      (and program
-                           (cons (if local
-                                     (file-name-nondirectory
-                                      (directory-file-name switch))
-                                   switch)
-                                 program))))
-                  (coq-eglot-servers--opam "switch" "list" "--short")))))
-
-(defun coq-eglot-servers-label (program)
-  "Short name of the Rocq PROGRAM: its opam switch, or its file name.
-The switch of ~/.opam/SWITCH/bin/PROGRAM, or the project of a local
-switch PROJECT/_opam/bin/PROGRAM."
-  (let* ((bin (directory-file-name (or (file-name-directory program) "")))
-         (prefix (file-name-directory bin))
-         (prefix-name (and prefix (file-name-nondirectory
-                                   (directory-file-name prefix))))
-         (parent (and prefix (file-name-directory (directory-file-name prefix))))
-         (parent-name (and parent (file-name-nondirectory
-                                   (directory-file-name parent)))))
-    (cond
-     ((not (equal (file-name-nondirectory bin) "bin"))
-      (file-name-nondirectory program))
-     ((equal prefix-name "_opam") parent-name)
-     ((equal parent-name ".opam") prefix-name)
-     (t (file-name-nondirectory program)))))
-
-(defun coq-eglot-servers-candidates ()
-  "Rocq programs that may check a project, a list of (LABEL . FILE).
-Those of the opam switches, the one found in `exec-path', those
-designated during the session.  Each executable once.  Cached, see
-`coq-eglot-servers-rescan'.  With or without a language server, see
-`coq-eglot-lsp-server-program'."
-  (when (eq coq-eglot-servers--candidates 'unknown)
-    (setq coq-eglot-servers--candidates
-          (append (coq-eglot-servers--opam-rocqs)
-                  (let ((program (seq-some #'executable-find
-                                           coq-eglot-servers--rocq-names)))
-                    (and program
-                         (list (cons (format "%s (exec-path)"
-                                             (coq-eglot-servers-label program))
-                                     program)))))))
-  (let ((seen nil))
-    (seq-filter (lambda (candidate)
-                  (let ((file (file-truename (cdr candidate))))
-                    (unless (member file seen)
-                      (push file seen))))
-                (append (mapcar (lambda (file)
-                                  (cons (abbreviate-file-name file) file))
-                                coq-eglot-servers--designated)
-                        coq-eglot-servers--candidates))))
-
-(defun coq-eglot-servers-rescan ()
-  "Look again for the installations of Rocq, see `coq-eglot-servers-candidates'."
-  (interactive)
-  (setq coq-eglot-servers--candidates 'unknown)
-  (clrhash coq-eglot-compile--rocq-versions)
-  (message "Coq: %d installations of Rocq found"
-           (length (coq-eglot-servers-candidates))))
-
-(defun coq-eglot-servers-describe (label program)
-  "Name of the Rocq PROGRAM in menus: LABEL and its version.
-And where its language server is, if not next to it nor set by
-`coq-eglot-server-program'."
-  (let ((version (coq-eglot-compile-rocq-version program)))
-    (concat (if version (format "%s (Rocq %s)" label version) label)
-            (cond
-             ((not (coq-eglot-lsp-server-program program))
-              ", no language server")
-             ((or coq-eglot-server-program
-                  (coq-eglot-lsp-server-next-to program))
-              "")
-             (t ", language server of exec-path")))))
-
-(defconst coq-eglot-servers--other "Other executable..."
-  "Choice of `coq-eglot-servers-read' asking an executable.")
+(defun coq-eglot-servers-describe (label rocq)
+  "Name of the Rocq program ROCQ in menus: LABEL and its version.
+And where its language server is, see `coq-eglot-servers--server-note'."
+  (coq-prog-describe label rocq #'coq-eglot-servers--server-note))
 
 (defun coq-eglot-servers-check (rocq)
   "Signal a user error if the Rocq program ROCQ has no language server.
@@ -159,44 +71,11 @@ See `coq-eglot-lsp-server-program'.  Return ROCQ."
 nor in exec-path, see `coq-eglot-server-program'" rocq))
   rocq)
 
-(defun coq-eglot-servers-read-executable ()
-  "Ask a Rocq program, remember it for the session, return it.
-It must have a language server, see `coq-eglot-servers-check'."
-  (let ((file (expand-file-name
-               (read-file-name "Executable of rocq or coqtop: "
-                               nil nil t nil #'file-executable-p))))
-    (unless (and (file-executable-p file) (not (file-directory-p file)))
-      (user-error "Coq: %s is not an executable" file))
-    (coq-eglot-servers-check file)
-    (setq coq-eglot-servers--designated
-          (cons file (delete file coq-eglot-servers--designated)))
-    file))
-
 (defun coq-eglot-servers-read (prompt &optional current)
-  "Ask a Rocq program with PROMPT, return it.
-Among the candidates with a language server, see
-`coq-eglot-servers-candidates'.  CURRENT, a Rocq program, is the
-default."
-  (let* ((candidates
-          (mapcar (lambda (candidate)
-                    (cons (coq-eglot-servers-describe (car candidate)
-                                                      (cdr candidate))
-                          (cdr candidate)))
-                  (seq-filter (lambda (candidate)
-                                (coq-eglot-lsp-server-program (cdr candidate)))
-                              (coq-eglot-servers-candidates))))
-         (default (car (seq-find (lambda (candidate)
-                                   (coq-eglot-lsp-same-rocq-p
-                                    (cdr candidate) current))
-                                 candidates)))
-         (choice (completing-read
-                  prompt
-                  (append (mapcar #'car candidates)
-                          (list coq-eglot-servers--other))
-                  nil t nil nil default)))
-    (if (equal choice coq-eglot-servers--other)
-        (coq-eglot-servers-read-executable)
-      (cdr (assoc choice candidates)))))
+  "Ask a Rocq program with a language server with PROMPT, return it.
+See `coq-prog-read'.  CURRENT, a Rocq program, is the default."
+  (coq-prog-read prompt current #'coq-eglot-servers--usable-p
+                 #'coq-eglot-servers--server-note #'coq-eglot-servers-check))
 
 ;;; The Rocq of a project
 
@@ -229,7 +108,7 @@ user error if not."
 checked by %s.  Continue? "
                              (mapconcat #'buffer-name started ", ")
                              (coq-eglot-servers-describe
-                              (coq-eglot-servers-label rocq) rocq)))))
+                              (coq-prog-label rocq) rocq)))))
       (user-error "Coq: Rocq not changed"))))
 
 (defun coq-eglot-set-rocq (rocq)
@@ -241,8 +120,7 @@ project go back to their beginning.  For this session: a .dir-locals.el
 setting `coq-prog-name' does not change, ROCQ takes precedence.  A
 buffer with a server of its own, a twin, changes alone, see
 `coq-eglot-twin-set-rocq'.
-Interactively, ask among the candidates, see
-`coq-eglot-servers-candidates'."
+Interactively, ask among the candidates, see `coq-prog-candidates'."
   (interactive
    (with-current-buffer (coq-eglot-script-buffer)
      (list (coq-eglot-servers-read
@@ -260,11 +138,11 @@ Interactively, ask among the candidates, see
 See `coq-eglot-set-rocq'."
   (let ((project (coq-eglot-lsp-project-id))
         (buffers (coq-eglot-servers-project-buffers)))
-    (if (coq-eglot-lsp-same-rocq-p
+    (if (coq-prog-same-p
          rocq (ignore-errors (coq-eglot-lsp-default-rocq)))
         (message "Coq: %s is already checked by %s"
                  (coq-eglot-lsp-project-name project)
-                 (coq-eglot-servers-label rocq))
+                 (coq-prog-label rocq))
       (coq-eglot-servers-confirm-restart buffers rocq)
       (coq-eglot-stop-server-of-buffers
        buffers (lambda () (coq-eglot-lsp-set-project-rocq project rocq)))
@@ -275,7 +153,7 @@ See `coq-eglot-set-rocq'."
         (coq-eglot-lsp-connect))
       (message "Coq: %s is checked by %s%s"
                (coq-eglot-lsp-project-name project)
-               (coq-eglot-servers-describe (coq-eglot-servers-label rocq) rocq)
+               (coq-eglot-servers-describe (coq-prog-label rocq) rocq)
                (if (seq-some (lambda (buffer)
                                (local-variable-p 'coq-prog-name buffer))
                              buffers)
@@ -285,24 +163,13 @@ See `coq-eglot-set-rocq'."
 ;;; Menus
 
 (defun coq-eglot-servers-menu-items (current action)
-  "Menu items choosing a Rocq, one per candidate, then another one.
+  "Menu items choosing a Rocq, see `coq-prog-menu-items'.
 CURRENT is the Rocq program in use, selected.  ACTION is a function
 called with the Rocq program chosen.  Those without a language server
 are inactive."
-  (append
-   (mapcar (lambda (candidate)
-             (let ((rocq (cdr candidate)))
-               (vector (coq-eglot-servers-describe (car candidate) rocq)
-                       (lambda () (interactive) (funcall action rocq))
-                       :style 'radio
-                       :selected (coq-eglot-lsp-same-rocq-p rocq current)
-                       :active (and (coq-eglot-lsp-server-program rocq) t))))
-           (coq-eglot-servers-candidates))
-   (list "---"
-         (vector coq-eglot-servers--other
-                 (lambda () (interactive)
-                   (funcall action (coq-eglot-servers-read-executable))))
-         ["Look Again for Installations" coq-eglot-servers-rescan])))
+  (coq-prog-menu-items current action #'coq-eglot-servers--usable-p
+                       #'coq-eglot-servers--server-note
+                       #'coq-eglot-servers-check))
 
 (defun coq-eglot-servers-menu (_items)
   "Submenu choosing the Rocq of the project of the script buffer.

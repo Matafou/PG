@@ -260,7 +260,7 @@ See `coq-eglot--twin-label'."
   (setq coq-eglot--twin-label
         (ignore-errors
           ;; an absolute file name: its opam switch
-          (coq-eglot-servers-label (coq-eglot-lsp-rocq))))
+          (coq-prog-label (coq-eglot-lsp-rocq))))
   (force-mode-line-update))
 
 (defun coq-eglot-twin--candidates ()
@@ -350,7 +350,7 @@ ROCQ is a Rocq program.  Or share again the server of its project if
 ROCQ is nil.  Confirm if its proof position goes back to its beginning.
 Do nothing if it already has this server."
   (unless (if rocq
-              (coq-eglot-lsp-same-rocq-p rocq coq-eglot-lsp-own-rocq)
+              (coq-prog-same-p rocq coq-eglot-lsp-own-rocq)
             (null coq-eglot-lsp-own-rocq))
     (coq-eglot-servers-confirm-restart
      (list (current-buffer))
@@ -368,7 +368,7 @@ cannot load its libraries, see `coq-eglot-compile-local-requires'."
 they are compiled for the Rocq of the project, %s cannot load them.  \
 Change the Rocq of the whole project instead, see `coq-eglot-set-rocq'"
                   (buffer-name) (line-number-at-pos (car require))
-                  (coq-eglot-servers-label rocq)))))
+                  (coq-prog-label rocq)))))
 
 (defun coq-eglot-twin-set-rocq (rocq &optional buffer)
   "Check BUFFER, a twin, with ROCQ, a Rocq program.
@@ -379,7 +379,7 @@ own, see `coq-eglot-twin--set-own-server': with another Rocq, only if
 it requires no library of the project.  Choosing the Rocq of the
 project again, it shares its server again, unless Two Servers is on,
 see `coq-eglot-twin-toggle-two-servers'.  Interactively, ask ROCQ
-among the candidates, see `coq-eglot-servers-candidates'."
+among the candidates, see `coq-prog-candidates'."
   (interactive
    (let ((twin (coq-eglot-twin--twins-other
                 (buffer-local-value
@@ -405,7 +405,7 @@ among the candidates, see `coq-eglot-servers-candidates'."
      ((eq buffer this)
       (with-current-buffer this
         (coq-eglot-servers-set-project-rocq rocq)))
-     ((coq-eglot-lsp-same-rocq-p
+     ((coq-prog-same-p
        rocq (with-current-buffer other (coq-eglot-lsp-default-rocq)))
       (with-current-buffer other
         (coq-eglot-twin--set-own-server
@@ -417,7 +417,7 @@ among the candidates, see `coq-eglot-servers-candidates'."
     (with-current-buffer buffer
       (message "Coq: %s is checked by %s%s"
                (buffer-name)
-               (coq-eglot-servers-describe (coq-eglot-servers-label rocq) rocq)
+               (coq-eglot-servers-describe (coq-prog-label rocq) rocq)
                (if coq-eglot-lsp-own-rocq ", with a server of its own" "")))))
 
 (defun coq-eglot-twin-toggle-two-servers ()

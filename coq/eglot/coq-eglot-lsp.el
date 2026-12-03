@@ -87,14 +87,15 @@ Added to those Proof General gives.  For the server, see
 (defconst coq-eglot-lsp--program-names '("rocq-lsp" "coq-lsp")
   "Names of the server program, tried in this order.")
 
-(defvar coq-eglot-lsp--project-rocqs (make-hash-table :test #'equal)
-  "Rocq programs of the projects, by project, absolute file names.
-A project is checked by one Rocq for the session: the one chosen, see
-`coq-eglot-lsp-set-project-rocq', or else the one of its first server
-that started, see `coq-eglot-lsp--fix-rocq'.  Until then, its Rocq is
-the one of `coq-prog-name' or of `exec-path', which may still change,
-like with an opam switch.  They take precedence over `coq-prog-name',
-even when set by a .dir-locals.el file.")
+(defvar coq-eglot-lsp--fixed-rocqs (make-hash-table :test #'equal)
+  "Rocq programs of the first servers of the projects, by project.
+Absolute file names.  A project is checked by one Rocq for the session:
+the one chosen, common to the backends, see `coq-project-prog', or else
+the one of its first server that started, see `coq-eglot-lsp--fix-rocq'.
+Until then, its Rocq is the one of `coq-prog-name' or of `exec-path',
+which may still change, like with an opam switch.  They take precedence
+over `coq-prog-name', even when set by a .dir-locals.el file.  See
+`coq-eglot-lsp-project-rocq'.")
 
 (defvar coq-eglot-lsp--starting (make-hash-table :test #'equal)
   "Rocq programs of the servers starting, by project.
@@ -140,30 +141,37 @@ their projects are `equal'."
 Where its server starts, see `coq-eglot-lsp-project-id'."
   (project-root (coq-eglot-lsp-project-id)))
 
+(defun coq-eglot-lsp--common-project (project)
+  "The project PROJECT for the code common to the backends.
+PROJECT is one of `coq-eglot-lsp-project-id': the result is the one of
+`coq-project-id' in its buffers."
+  (if (eq (car project) 'coq-eglot-file)
+      (nth 1 project)
+    (project-root project)))
+
 (defun coq-eglot-lsp-project-name (&optional project)
   "Name of PROJECT in messages, by default the one of the current buffer.
 Its root directory, or the file if it is isolated."
-  (let ((project (or project (coq-eglot-lsp-project-id))))
-    (if (eq (car project) 'coq-eglot-file)
-        (file-name-nondirectory (nth 1 project))
-      (abbreviate-file-name (project-root project)))))
+  (coq-project-name (coq-eglot-lsp--common-project
+                     (or project (coq-eglot-lsp-project-id)))))
 
 (defun coq-eglot-lsp-project-rocq (&optional project)
   "Rocq program of PROJECT for the session, or nil.
-PROJECT defaults to the one of the current buffer.  Chosen, or fixed by
-its first server, see `coq-eglot-lsp--project-rocqs'."
-  (gethash (or project (coq-eglot-lsp-project-id))
-           coq-eglot-lsp--project-rocqs))
+PROJECT defaults to the one of the current buffer.  Chosen, see
+`coq-project-prog', or else fixed by its first server, see
+`coq-eglot-lsp--fixed-rocqs'."
+  (let ((project (or project (coq-eglot-lsp-project-id))))
+    (or (coq-project-prog (coq-eglot-lsp--common-project project))
+        (gethash project coq-eglot-lsp--fixed-rocqs))))
 
 (defun coq-eglot-lsp-set-project-rocq (project rocq)
   "Make ROCQ the Rocq program of PROJECT.
 See `coq-eglot-lsp-project-id'.  For this session, for all its buffers
-but those with a server of their own, see `coq-eglot-lsp-own-rocq'.
-Nil forgets the choice.  The running server does not change: stop it
-first."
-  (if rocq
-      (puthash project rocq coq-eglot-lsp--project-rocqs)
-    (remhash project coq-eglot-lsp--project-rocqs)))
+but those with a server of their own, see `coq-eglot-lsp-own-rocq', and
+for Proof General too, see `coq-set-project-prog'.  Nil forgets the
+choice.  The running server does not change: stop it first."
+  (remhash project coq-eglot-lsp--fixed-rocqs)
+  (coq-set-project-prog (coq-eglot-lsp--common-project project) rocq))
 
 (defun coq-eglot-lsp-user-rocq ()
   "The Rocq program set by the user, `coq-prog-name', or nil.
@@ -194,25 +202,12 @@ not found."
                       coq-eglot-lsp-own-rocq))
     (coq-eglot-lsp-default-rocq)))
 
-(defun coq-eglot-lsp--program-file (program)
-  "True name of the executable PROGRAM, or PROGRAM if not found."
-  (let ((file (executable-find program)))
-    (if file (file-truename file) program)))
-
-(defun coq-eglot-lsp-same-rocq-p (rocq1 rocq2)
-  "Non-nil if the Rocq programs ROCQ1 and ROCQ2 are the same.
-The same executable, even through other names.  Nil if one of them is
-nil, like a Rocq not found."
-  (and rocq1 rocq2
-       (equal (coq-eglot-lsp--program-file rocq1)
-              (coq-eglot-lsp--program-file rocq2))))
-
 (defun coq-eglot-lsp-foreign-p ()
   "Non-nil if the Rocq of the current buffer is not the one of its project.
 It cannot load the libraries compiled for the project.  See
 `coq-eglot-lsp-own-rocq'."
   (and coq-eglot-lsp-own-rocq
-       (not (coq-eglot-lsp-same-rocq-p
+       (not (coq-prog-same-p
              coq-eglot-lsp-own-rocq
              (ignore-errors (coq-eglot-lsp-default-rocq))))))
 
@@ -362,15 +357,15 @@ See `coq-eglot-strong-interrupt'."
   "Fix the Rocq of the project of SERVER for the session, if not yet.
 To the one of SERVER, which started: later changes of `exec-path', like
 another opam switch, do not change it.  A function of
-`eglot-connect-hook'.  See `coq-eglot-lsp--project-rocqs'."
+`eglot-connect-hook'.  See `coq-eglot-lsp--fixed-rocqs'."
   (when (cl-typep server 'coq-eglot-lsp-server)
     (let* ((project (eglot--project server))
            (rocq (gethash project coq-eglot-lsp--starting)))
       (remhash project coq-eglot-lsp--starting)
       (when (and rocq
                  (not (eq (car-safe project) 'coq-eglot-own))
-                 (not (gethash project coq-eglot-lsp--project-rocqs)))
-        (puthash project rocq coq-eglot-lsp--project-rocqs)))))
+                 (not (coq-eglot-lsp-project-rocq project)))
+        (puthash project rocq coq-eglot-lsp--fixed-rocqs)))))
 
 (add-hook 'eglot-connect-hook #'coq-eglot-lsp--fix-rocq)
 
@@ -1713,16 +1708,13 @@ than queued."
   "The live buffer visiting URI, or nil."
   (find-buffer-visiting (coq-eglot-lsp--uri-to-path uri)))
 
-(declare-function coq-eglot-compile-rocq-version "coq-eglot-compile")
-
 (defun coq-eglot-lsp--check-rocq-version (server version)
   "Warn if SERVER is built with Rocq VERSION, not the one of its Rocq.
 Its Rocq, see `coq-eglot-lsp--server-rocqs', compiles the libraries the
 server loads: they are refused if compiled by another version.  Do
 nothing if a version is unknown."
   (let* ((rocq (gethash (eglot--project server) coq-eglot-lsp--server-rocqs))
-         (rocq-version (and rocq (fboundp 'coq-eglot-compile-rocq-version)
-                            (coq-eglot-compile-rocq-version rocq))))
+         (rocq-version (and rocq (coq-prog-version rocq))))
     (when (and (stringp version) rocq-version
                (not (equal version rocq-version)))
       (display-warning

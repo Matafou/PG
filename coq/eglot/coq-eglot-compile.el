@@ -55,34 +55,6 @@ the function to call at the end.")
 
 ;;; Programs
 
-(defvar coq-eglot-compile--rocq-versions (make-hash-table :test #'equal)
-  "Cache of the versions of Rocq of the programs, by file name.")
-
-(defun coq-eglot-compile-rocq-version (program)
-  "Version of the Rocq of PROGRAM, a string, or nil.
-The one of the rocq or coqc program next to PROGRAM, a Rocq program or
-its language server.  Cached."
-  (let* ((file (or (executable-find program) program))
-         (cached (gethash file coq-eglot-compile--rocq-versions 'unknown)))
-    (if (not (eq cached 'unknown))
-        cached
-      (puthash file
-               (let ((bin (file-name-directory file)))
-                 (seq-some
-                  (lambda (name)
-                    (let ((exe (and bin (expand-file-name name bin))))
-                      (and exe (file-executable-p exe)
-                           (let ((output (ignore-errors
-                                           (string-join
-                                            (process-lines exe "--version")
-                                            "\n"))))
-                             (and output
-                                  (string-match "version \\([0-9][^ \n]*\\)"
-                                                output)
-                                  (match-string 1 output))))))
-                  '("rocq" "coqc")))
-               coq-eglot-compile--rocq-versions))))
-
 (defun coq-eglot-compile--set-programs ()
   "Use the programs of the Rocq of the current buffer.
 Set buffer locally the programs used by the compilation and the version
@@ -101,7 +73,7 @@ Rocq of the buffer, see `coq-eglot-lsp-rocq', like
                     (executable-find (coq-detect-coqdep))))
       ;; the options of coqdep and coqc depend on the version, see
       ;; `coq--post-v818': not the one of the first Rocq of the session
-      (let ((version (coq-eglot-compile-rocq-version rocq)))
+      (let ((version (coq-prog-version rocq)))
         (when version
           (setq-local coq-autodetected-version version))))))
 

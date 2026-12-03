@@ -5949,9 +5949,12 @@ the one found in the @code{PATH}.
 The Rocq is a setting of the project: all the files under the same
 @code{_CoqProject} are checked by the same Rocq, which compiles their
 libraries; a file without project file is a project of its own.  The
-menu lists the opam switches, the Rocq of the @code{PATH} and any other
-executable you designate.  Choosing another Rocq restarts the server of
-the project, after confirmation if some files go back to their
+menu is the one of Proof General (@pxref{Choosing Rocq}): it lists the
+opam switches, the Rocq of the @code{PATH} and any other executable you
+designate, those without language server inactive.  The choice is
+common to both backends: the Rocq chosen for a project with one of them
+is the Rocq of the project with the other one too.  Choosing another
+Rocq restarts the server of the project, after confirmation if some files go back to their
 beginning; a @file{.dir-locals.el} file is never written.  Unless chosen
 in the menu, the Rocq of a project is fixed by its first server: an
 opam switch selected after visiting a file is taken into account, but

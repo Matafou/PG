@@ -261,13 +261,13 @@ Like with COQ_LSP: then the Rocq is found in `exec-path'."
   "Rocq program of another opam switch with a server, or nil.
 Of rocq-9.2 or rocq-9.0, not the one of the current buffer."
   (require 'coq-eglot-servers)
-  (let ((current (coq-eglot-lsp--program-file (coq-eglot-lsp-rocq))))
+  (let ((current (coq-prog-file (coq-eglot-lsp-rocq))))
     (seq-some (lambda (candidate)
                 (and (member (car candidate) '("rocq-9.2" "rocq-9.0"))
                      (not (equal (file-truename (cdr candidate)) current))
                      (coq-eglot-lsp-server-program (cdr candidate))
                      (cdr candidate)))
-              (coq-eglot-servers--opam-rocqs))))
+              (coq-prog--opam-progs))))
 
 (defun server-of (rocq)
   "True name of the program of the server of the Rocq program ROCQ."
@@ -275,7 +275,7 @@ Of rocq-9.2 or rocq-9.0, not the one of the current buffer."
 
 (defun server-program ()
   "True name of the program of the running server of the current buffer."
-  (coq-eglot-lsp--program-file
+  (coq-prog-file
    (car (process-command (jsonrpc--process (coq-eglot-lsp-current-server))))))
 
 (provide 'coq-eglot-test-common)
