@@ -189,7 +189,7 @@ Signal a user error if not found."
   (let ((rocq (or (coq-eglot-lsp-project-rocq)
                   (coq-eglot-lsp-user-rocq)
                   (coq-autodetect-progname))))
-    (or (executable-find rocq)
+    (or (coq-prog-executable-find rocq)
         (user-error "Coq: Rocq program %s not found, see `coq-prog-name'"
                     rocq))))
 
@@ -199,7 +199,7 @@ The one of its server alone, `coq-eglot-lsp-own-rocq', or the one of
 its project, see `coq-eglot-lsp-default-rocq'.  Signal a user error if
 not found."
   (if coq-eglot-lsp-own-rocq
-      (or (executable-find coq-eglot-lsp-own-rocq)
+      (or (coq-prog-executable-find coq-eglot-lsp-own-rocq)
           (user-error "Coq: Rocq program %s not found"
                       coq-eglot-lsp-own-rocq))
     (coq-eglot-lsp-default-rocq)))
@@ -216,13 +216,14 @@ It cannot load the libraries compiled for the project.  See
 (defun coq-eglot-lsp-server-next-to (rocq)
   "The language server installed with the Rocq program ROCQ, or nil.
 The first of rocq-lsp and coq-lsp in its directory, or else in the
-directory of its true name, like when ROCQ is a link."
+directory of its true name, like when ROCQ is a link.  On the host of
+`default-directory', see `coq-prog-executable-in'."
   (seq-some (lambda (file)
               (let ((bin (file-name-directory file)))
                 (and bin
                      (coq-prog-executable-in coq-eglot-lsp--program-names
                                              bin))))
-            (list rocq (file-truename rocq))))
+            (list rocq (coq-prog-file rocq))))
 
 (defun coq-eglot-lsp--same-version-p (server rocq)
   "Non-nil if SERVER is installed with the version of the Rocq program ROCQ.
@@ -238,11 +239,12 @@ server checks with it.  Non-nil if a version is unknown."
 The program `coq-eglot-server-program' if set, or else the server
 installed with ROCQ, see `coq-eglot-lsp-server-next-to', or else the
 first rocq-lsp or coq-lsp found in `exec-path', if installed with the
-same version of Rocq, see `coq-eglot-lsp--same-version-p'."
+same version of Rocq, see `coq-eglot-lsp--same-version-p'.  On the host
+of `default-directory', see `coq-prog-executable-find'."
   (if coq-eglot-server-program
-      (executable-find coq-eglot-server-program)
+      (coq-prog-executable-find coq-eglot-server-program)
     (or (coq-eglot-lsp-server-next-to rocq)
-        (let ((server (seq-some #'executable-find
+        (let ((server (seq-some #'coq-prog-executable-find
                                 coq-eglot-lsp--program-names)))
           (and server (coq-eglot-lsp--same-version-p server rocq)
                server)))))
@@ -295,42 +297,43 @@ restart the server (\\[coq-eglot-interrupt] twice, or
 
 (defun coq-eglot-lsp--ocaml-version (program)
   "OCaml version of the server PROGRAM, as a string, or nil if unknown.
-Ask the ocamlc installed next to it, like in an opam switch."
-  (let ((exe (executable-find program)))
+Ask the ocamlc installed next to it, like in an opam switch.  On the
+host of `default-directory'."
+  (let ((exe (coq-prog-executable-find program)))
     (when exe
-      (setq exe (file-truename exe))
-      (let ((cached (gethash exe coq-eglot-lsp--ocaml-versions 'unknown)))
+      (setq exe (coq-prog-file exe))
+      (let* ((key (cons (file-remote-p default-directory) exe))
+             (cached (gethash key coq-eglot-lsp--ocaml-versions 'unknown)))
         (if (not (eq cached 'unknown))
             cached
-          (puthash exe
+          (puthash key
                    (let ((ocamlc (coq-prog-executable-in
                                   '("ocamlc") (file-name-directory exe))))
                      (and ocamlc
-                          (ignore-errors
-                            (string-trim-right
-                             (car (process-lines ocamlc "-version"))))))
+                          (car (coq-prog-process-lines ocamlc "-version"))))
                    coq-eglot-lsp--ocaml-versions))))))
 
 ;; the output of --version is the number alone, like "0.2.5": keep the
 ;; first dotted number of the first line to be robust
 (defvar coq-eglot-lsp--server-versions (make-hash-table :test #'equal)
-  "Cache of the versions of the servers, by file name.")
+  "Cache of the versions of the servers, by host and file name.")
 
 (defun coq-eglot-lsp--server-version (program)
   "Version of the server PROGRAM, as a string, or nil if unknown.
-Run it once with --version, and keep the answer by file name."
-  (let ((exe (executable-find program)))
+Run it once with --version, and keep the answer by host and file name.
+On the host of `default-directory'."
+  (let ((exe (coq-prog-executable-find program)))
     (when exe
-      (setq exe (file-truename exe))
-      (let ((cached (gethash exe coq-eglot-lsp--server-versions 'unknown)))
+      (setq exe (coq-prog-file exe))
+      (let* ((key (cons (file-remote-p default-directory) exe))
+             (cached (gethash key coq-eglot-lsp--server-versions 'unknown)))
         (if (not (eq cached 'unknown))
             cached
-          (puthash exe
-                   (ignore-errors
-                     (let ((line (car (process-lines exe "--version"))))
-                       (and line
-                            (string-match "[0-9]+\\(?:\\.[0-9]+\\)+" line)
-                            (match-string 0 line))))
+          (puthash key
+                   (let ((line (car (coq-prog-process-lines exe "--version"))))
+                     (and line
+                          (string-match "[0-9]+\\(?:\\.[0-9]+\\)+" line)
+                          (match-string 0 line)))
                    coq-eglot-lsp--server-versions))))))
 
 (defconst coq-eglot-lsp-minimal-version "0.2.3"

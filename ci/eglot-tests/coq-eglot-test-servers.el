@@ -317,6 +317,38 @@ on MS Windows."
                       (expand-file-name "rocq.exe" bin))
                      (expand-file-name "coq-lsp.exe" bin))))))
 
+(ert-deftest coq-eglot-servers-language-server-remote ()
+  "For a remote file, the language server is the one of its host.
+Next to its Rocq or in its path, named there without remote prefix.
+The host is simulated by the method mock of the tests of TRAMP: a
+shell on the local machine, with its own path, `tramp-remote-path'."
+  (require 'tramp)
+  (add-to-list 'tramp-methods
+               `("mock"
+                 (tramp-login-program ,tramp-default-remote-shell)
+                 (tramp-login-args (("-i")))
+                 (tramp-remote-shell ,tramp-default-remote-shell)
+                 (tramp-remote-shell-args ("-c"))
+                 (tramp-connection-timeout 10)))
+  (add-to-list 'tramp-default-host-alist `("\\`mock\\'" nil ,(system-name)))
+  (with-installation '("rocq" "coq-lsp")
+    (let* ((tramp-remote-path (list bin "/bin" "/usr/bin"))
+           (exec-path nil)
+           (coq-eglot-server-program nil)
+           (rocq (expand-file-name "rocq" bin))
+           (server (expand-file-name "coq-lsp" bin)))
+      (tramp-cleanup-all-connections)
+      (unwind-protect
+          (progn
+            (let ((default-directory (concat "/mock::" bin)))
+              (should (equal (coq-eglot-lsp-server-program rocq) server))
+              (should (equal (coq-eglot-lsp-server-program "/elsewhere/rocq")
+                             server)))
+            ;; not in the path of the local host
+            (let ((default-directory temporary-file-directory))
+              (should-not (coq-eglot-lsp-server-program "/elsewhere/rocq"))))
+        (tramp-cleanup-all-connections)))))
+
 (ert-deftest coq-eglot-servers-server-program ()
   "`coq-eglot-server-program' is the server of every Rocq, even with a
 server next to it.  If not found, there is no server."

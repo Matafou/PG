@@ -76,8 +76,8 @@ an unknown version is not."
   "The server is run once with --version."
   (with-fake-server "echo 0.2.5"
     (let ((calls 0))
-      (cl-letf* ((orig (symbol-function 'process-lines))
-                 ((symbol-function 'process-lines)
+      (cl-letf* ((orig (symbol-function 'coq-prog-process-lines))
+                 ((symbol-function 'coq-prog-process-lines)
                   (lambda (&rest args) (cl-incf calls) (apply orig args))))
         (coq-eglot-lsp--server-version fake-server)
         (coq-eglot-lsp--server-version fake-server)
