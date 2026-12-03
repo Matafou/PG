@@ -39,7 +39,7 @@
 In BODY, `dir' is bound to the directory, removed at the end."
   (declare (indent 0) (debug t))
   `(let ((dir (file-name-as-directory (make-temp-file "rocq-choice" t)))
-         (coq-prog--candidates 'unknown)
+         (coq-prog--candidates nil)
          (coq-prog--designated nil)
          (coq-prog--versions (make-hash-table :test #'equal))
          (coq-prog--project-progs (make-hash-table :test #'equal))
