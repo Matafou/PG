@@ -192,13 +192,89 @@ Without Coq running, nothing stops."
                        (lambda (program) (equal program rocq))))))
            (first (nth 0 items))
            (second (nth 1 items)))
-      (should (= (length items) 5))
+      (should (= (length items) 7))
+      ;; saving the current Rocq, in a buffer of no directory
+      (should-not (plist-get (append (seq-drop (car (last items)) 2) nil)
+                             :active))
       (should (plist-get (append (seq-drop first 2) nil) :selected))
       (should (plist-get (append (seq-drop first 2) nil) :active))
       (should-not (plist-get (append (seq-drop second 2) nil) :selected))
       (should-not (plist-get (append (seq-drop second 2) nil) :active))
       (funcall (aref first 1))
       (should (equal chosen rocq)))))
+
+;; Note: the buffer of `coq-test-rocq-choice-menu' visits no file, its
+;; project has no directory: nothing to save.
+
+(defun coq-test-rocq-choice-settings (file)
+  "The directory variables of FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (read (current-buffer))))
+
+(ert-deftest coq-test-rocq-choice-save ()
+  "`coq-save-rocq' saves the Rocq in the personal file of the project.
+The other settings are kept, and the files of the project use it."
+  (skip-unless (not (version< emacs-version "26")))
+  (coq-test-rocq-choice
+    (let* ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir)))
+           (project (expand-file-name "p/" dir))
+           (file (expand-file-name ".dir-locals-2.el" project))
+           (enable-local-variables :all))
+      (make-directory (expand-file-name "sub" project) t)
+      (write-region "" nil (expand-file-name "_CoqProject" project))
+      (write-region ";; mine\n((nil . ((fill-column . 70)))
+ (coq-mode . ((coq-prog-name . \"/old/rocq\") (coq-prog-args . (\"-w\")))))"
+                    nil file)
+      (coq-test-rocq-choice-visit (expand-file-name "a.v" project)
+        (coq-set-rocq rocq)
+        (coq-save-rocq))
+      (let ((settings (coq-test-rocq-choice-settings file)))
+        (should (equal (alist-get 'nil settings) '((fill-column . 70))))
+        (should (equal (alist-get 'coq-mode settings)
+                       `((coq-prog-name . ,rocq) (coq-prog-args "-w")))))
+      ;; the next session, without choice
+      (clrhash coq-prog--project-progs)
+      (coq-test-rocq-choice-visit (expand-file-name "sub/b.v" project)
+        (should (equal coq-prog-name rocq))
+        (should (equal (coq-prog-of-project) rocq))))))
+
+(ert-deftest coq-test-rocq-choice-save-alone ()
+  "The Rocq of a file without project file is saved in its directory."
+  (skip-unless (not (version< emacs-version "26")))
+  (coq-test-rocq-choice
+    (let ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir)))
+          (enable-local-variables :all))
+      (coq-test-rocq-choice-visit (expand-file-name "x.v" dir)
+        (coq-prog-save rocq))
+      (should (equal (coq-test-rocq-choice-settings
+                      (expand-file-name ".dir-locals-2.el" dir))
+                     `((coq-mode (coq-prog-name . ,rocq))))))))
+
+(ert-deftest coq-test-rocq-choice-save-checks ()
+  "Saving asks before hiding the directory variables of a parent.
+A file that is not a list of settings is not changed."
+  (skip-unless (not (version< emacs-version "26")))
+  (coq-test-rocq-choice
+    (let* ((rocq (coq-test-rocq-choice-program (expand-file-name "a/rocq" dir)))
+           (project (expand-file-name "p/" dir))
+           (file (expand-file-name ".dir-locals-2.el" project))
+           (asked nil))
+      (make-directory project)
+      (write-region "" nil (expand-file-name "_CoqProject" project))
+      (write-region "((nil . ((fill-column . 70))))" nil
+                    (expand-file-name ".dir-locals.el" dir))
+      (cl-letf (((symbol-function 'yes-or-no-p)
+                 (lambda (_prompt) (setq asked t) nil)))
+        (should-error (coq-prog-save rocq project) :type 'user-error))
+      (should asked)
+      (should-not (file-exists-p file))
+      (write-region "((nil . " nil file)
+      (should-error (coq-prog-save rocq project) :type 'user-error)
+      (should (equal (with-temp-buffer
+                       (insert-file-contents file)
+                       (buffer-string))
+                     "((nil . ")))))
 
 (provide 'coq-test-rocq-choice)
 

@@ -2435,6 +2435,14 @@ checked by %s.  Continue? "
                    ", instead of its .dir-locals.el for this session"
                  "")))))
 
+(defun coq-save-rocq ()
+  "Save the Rocq of the project of the current buffer for the next sessions.
+In the personal file .dir-locals-2.el of the project, not to be
+versioned, see `coq-prog-save'."
+  (interactive)
+  (coq-prog-save (or (coq-prog-of-project)
+                     (user-error "Coq: no Rocq found, see `coq-set-rocq'"))))
+
 (defun coq-rocq-menu (_items)
   "Submenu choosing the Rocq of the project of the current buffer.
 A :filter of `easy-menu-define', see `coq-set-rocq'."
