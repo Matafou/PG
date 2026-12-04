@@ -41,12 +41,15 @@ alternatives of each.  Needs no server."
 
 (defmacro with-fake-server (output &rest body)
   "Run BODY with the server `fake-server', printing OUTPUT with --version.
-The coq-lsp next to the Rocq found in `exec-path'."
+The coq-lsp next to the Rocq found in `exec-path'.  Files visited in
+BODY are not under version control: git is not in `exec-path', which
+Emacs 29 signals when it looks for their state."
   (declare (indent 1) (debug t))
   `(with-installation '("rocq")
      (without-user-rocq
        (let* ((fake-server (expand-file-name "coq-lsp" bin))
               (exec-path (list bin))
+              (vc-handled-backends nil)
               (coq-eglot-lsp--server-versions (make-hash-table :test #'equal)))
          (with-temp-file fake-server
            (insert "#!/bin/sh\n" ,output))
