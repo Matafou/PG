@@ -251,6 +251,10 @@ The other settings are kept, and the files of the project use it."
       (write-region ";; mine\n((nil . ((fill-column . 70)))
  (coq-mode . ((coq-prog-name . \"/old/rocq\") (coq-prog-args . (\"-w\")))))"
                     nil file)
+      ;; older: Emacs reads the directory variables again only if
+      ;; their modification time changes, saved in the same tick of
+      ;; the clock it would not
+      (set-file-times file (time-subtract nil 60))
       (coq-test-rocq-choice-visit (expand-file-name "a.v" project)
         (coq-set-rocq rocq)
         (coq-save-rocq))
