@@ -142,12 +142,16 @@ proof-site.el couldn't know where it was executed from.")
   "Add DIR to `load-path' if not contained already."
   (add-to-list 'load-path dir))
 
+(declare-function widget-convert "wid-edit")
+
 (defun proof-custom-initialize-checked (symbol exp)
   "Initialize SYMBOL like `custom-initialize-reset', then check its value.
 An :initialize function of `defcustom'.  EXP is the standard value.
 Warn if the value does not match the :type, like one set by `setq' with
 a typo before the `defcustom', which customize does not check."
   (custom-initialize-reset symbol exp)
+  ;; widget-convert is autoloaded since Emacs 29 only
+  (require 'wid-edit)
   (let ((type (get symbol 'custom-type))
         (value (default-value symbol)))
     (when (and type
