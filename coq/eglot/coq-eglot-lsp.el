@@ -21,9 +21,9 @@
 (require 'eglot)
 (require 'jsonrpc)
 (require 'subr-x)                       ; hash-table-keys
-(require 'coq-system)                   ; coq-project-filename
+(require 'coq-system)
 (require 'coq-prog)                     ; choosing Rocq
-(require 'coq-project)                  ; coq-include-options
+(require 'coq-project)                  ; coq-include-options, coq-project-root
 
 ;; Private symbols of Eglot and jsonrpc used in this file.  When Eglot
 ;; changes (new Emacs, new Eglot from ELPA), check that each one still
@@ -120,15 +120,13 @@ file.  Set by the twins, see `coq-eglot-twin-set-rocq'.")
 
 (defun coq-eglot-lsp--shared-project (dir)
   "Project of the current Coq buffer, in DIR, shared by its other files.
-The directory of the dominating Coq project file (_CoqProject), if any
-and `coq-use-project-file' is non-nil.  Otherwise the file is isolated,
-it is a project of its own, (coq-eglot-file FILE DIR).  See
-`coq-eglot-lsp-project'."
-  (let ((root (and coq-use-project-file
-                   (locate-dominating-file
-                    dir (lambda (d) (funcall coq-project-filename d))))))
+Its root directory, the one of the dominating Coq project file
+\(_CoqProject) or else of its repository, see `coq-project-root'.
+Otherwise the file is isolated, it is a project of its own,
+\(coq-eglot-file FILE DIR).  See `coq-eglot-lsp-project'."
+  (let ((root (coq-project-root dir)))
     (if root
-        (cons 'transient (file-name-as-directory (expand-file-name root)))
+        (cons 'transient root)
       (list 'coq-eglot-file (or buffer-file-name (buffer-name))
             (file-name-as-directory (expand-file-name dir))))))
 
@@ -559,19 +557,24 @@ server of its own, see `coq-eglot-lsp-own-rocq'."
 (defun coq-eglot-lsp-project (dir)
   "Return the project of a Coq file in DIR, for `project-find-functions'.
 It is the directory of the dominating Coq project file (_CoqProject),
-if any.  The server is started there, where it reads the project file,
-and is shared by the files of this directory and its subdirectories.
-Otherwise, or if `coq-use-project-file' is nil, the file is isolated:
-it is a project of its own, with a server of its own started in DIR.
+or else of its repository, if any, see `coq-project-root'.  The server
+is started there, where it reads the project file, and is shared by
+the files of this directory and its subdirectories.  Otherwise the
+file is isolated: it is a project of its own, with a server of its own
+started in DIR.
 The server reads no project file, unless DIR has one, see
 `coq-eglot-lsp-check-load-path'.  If the buffer has a server of its
 own, see `coq-eglot-lsp-own-rocq', a project of its own too, with the
 same root.  Only in Coq buffers, see `coq-eglot-mode'."
   (let ((shared (coq-eglot-lsp--shared-project dir)))
     (cond
-     ;; another buffer: only the projects of the project files
+     ;; another buffer: only the projects of the project files, the
+     ;; repositories are those of project.el
      ((not (derived-mode-p 'coq-mode))
-      (and (eq (car shared) 'transient) shared))
+      (and (eq (car shared) 'transient)
+           coq-use-project-file
+           (funcall coq-project-filename (cdr shared))
+           shared))
      (coq-eglot-lsp-own-rocq
       (list 'coq-eglot-own shared (or buffer-file-name (buffer-name))))
      (t shared))))

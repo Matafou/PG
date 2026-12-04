@@ -5979,9 +5979,10 @@ the one found in the @code{PATH}.
 @end enumerate
 
 The Rocq is a setting of the project: all the files under the same
-@code{_CoqProject} are checked by the same Rocq, which compiles their
-libraries; a file without project file is a project of its own.  The
-menu is the one of Proof General (@pxref{Choosing Rocq}): it lists the
+@code{_CoqProject}, or else of the same repository, are checked by the
+same Rocq, which compiles their libraries, and share a server; a file
+without either is a project of its own.  The menu is the one of Proof
+General (@pxref{Choosing Rocq}): it lists the
 opam switches, the Rocq of the @code{PATH} and any other executable you
 designate, those without language server inactive.  The choice is
 common to both backends: the Rocq chosen for a project with one of them

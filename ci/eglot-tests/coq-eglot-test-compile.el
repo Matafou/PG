@@ -140,19 +140,25 @@ like the compilation."
                           args)))))))
 
 (ert-deftest coq-eglot-use-project-file-nil ()
-  "Without `coq-use-project-file', a file is a project of its own: its
-server runs in its directory, not in the one of the dominating project
-file."
+  "Without `coq-use-project-file', the project of a file is its
+repository, or else the file: its server does not run in the directory
+of the dominating project file."
   (skip-unless-server)
   (let* ((coq-use-project-file nil)
          (dir (expand-file-name "lib/" load-path-directory))
-         (file (expand-file-name "eglot_lib.v" dir)))
+         (file (expand-file-name "eglot_lib.v" dir))
+         ;; the repository of the tests, if any
+         (repository (coq-project-root dir)))
+    (should-not (equal repository load-path-directory))
     (with-current-buffer (find-file-noselect file)
       (unwind-protect
           (progn
             (should (equal (coq-eglot-lsp-project dir)
-                           (list 'coq-eglot-file file dir)))
-            (should (equal (project-root (coq-eglot-lsp-project dir)) dir)))
+                           (if repository
+                               (cons 'transient repository)
+                             (list 'coq-eglot-file file dir))))
+            (should (equal (project-root (coq-eglot-lsp-project dir))
+                           (or repository dir))))
         (kill-buffer)))))
 
 (ert-deftest coq-eglot-compile-vo-no-locks ()

@@ -1398,9 +1398,11 @@ position before it, instead of going back to the beginning."
 (ert-deftest coq-eglot-server-command ()
   "The server is the rocq-lsp, else the coq-lsp, next to the Rocq found
 in `exec-path', with `coq-eglot-server-args'.  None next to it: the one
-of `exec-path'.  None at all: refused."
+of `exec-path'.  None at all: refused.  Out of the repository of the
+tests, whose Rocq is fixed by their first server."
   (without-user-rocq
-    (let ((coq-eglot-server-args '("--foo")))
+    (let ((coq-eglot-server-args '("--foo"))
+          (default-directory temporary-file-directory))
       (with-installation '("rocq" "coqtop" "rocq-lsp" "coq-lsp")
         (let ((exec-path (list bin)))
           (should (equal (coq-eglot-lsp-rocq) (expand-file-name "rocq" bin)))
@@ -1437,9 +1439,11 @@ of `exec-path'.  None at all: refused."
 
 (ert-deftest coq-eglot-user-rocq ()
   "The Rocq set by the user in `coq-prog-name', locally or globally,
-takes precedence over the one of `exec-path'."
+takes precedence over the one of `exec-path'.  Out of the repository of
+the tests, whose Rocq is fixed by their first server."
   (with-installation '("rocq" "coq-lsp")
-    (let ((exec-path (list bin))
+    (let ((default-directory temporary-file-directory)
+          (exec-path (list bin))
           (found (expand-file-name "rocq" bin)))
       (with-installation '("coqtop" "coq-lsp")
         (let ((user (expand-file-name "coqtop" bin)))
