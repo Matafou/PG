@@ -19,6 +19,37 @@
 
 ;;; tests
 
+(ert-deftest coq-eglot-pg-code-loaded ()
+  "Loading the code of Proof General, coq.el, keeps the buffers of Eglot.
+Like company-coq does: the code common to the backends still finds the
+goals and response buffers of Eglot.  In another Emacs, not to load
+coq.el in this one."
+  (let ((file (make-temp-file "coq-eglot-pg-code" nil ".v"))
+        (site (expand-file-name "../../generic/proof-site.el")))
+    (unwind-protect
+        (with-temp-buffer
+          (call-process
+           (expand-file-name invocation-name invocation-directory)
+           nil t nil "-batch" "-q"
+           "--eval" "(setq coq-backend 'eglot)"
+           "-l" site
+           "--eval"
+           (prin1-to-string
+            `(progn
+               (find-file ,file)
+               (require 'coq)
+               (princ (format "loaded:%S goals:%S response:%S\n"
+                              (featurep 'coq)
+                              (eq coq-goals-buffer-function
+                                  #'coq-eglot--goals-buffer)
+                              (let ((response (get-buffer-create
+                                               (coq-eglot--response-name))))
+                                (eq (funcall coq-response-buffer-function)
+                                    response)))))))
+          (should (string-match-p "loaded:t goals:t response:t"
+                                  (buffer-string))))
+      (delete-file file))))
+
 (ert-deftest coq-eglot-next-command ()
   "Process sentences one by one, comments are skipped."
   (with-test-file

@@ -1546,8 +1546,12 @@ shortly before `proof-assert-command-hook', respectively,
       (cons "Coq" coq-other-buffers-menu-entries)))
 
 
-(setq coq-goals-buffer-function (lambda () proof-goals-buffer))
-(setq coq-response-buffer-function (lambda () proof-response-buffer))
+;; Only with the Proof General backend: coq.el may be loaded with
+;; another one, by a package like company-coq, whose buffers these
+;; functions find for the code common to the backends (coq-goals.el).
+(when (eq coq-backend 'pg)
+  (setq coq-goals-buffer-function (lambda () proof-goals-buffer))
+  (setq coq-response-buffer-function (lambda () proof-response-buffer)))
 
 (defconst coq-pg-all-buffers-commands
   (append proof-all-buffers-commands
