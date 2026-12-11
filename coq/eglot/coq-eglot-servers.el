@@ -82,14 +82,18 @@ See `coq-prog-read'.  CURRENT, a Rocq program, is the default."
 ;;; The Rocq of a project
 
 (defun coq-eglot-servers-project-buffers ()
-  "Script buffers sharing the server of the project of the current buffer.
-Not those with a server of their own, see `coq-eglot-lsp-own-rocq'."
-  (let ((project (coq-eglot-lsp-project-id)))
+  "Script buffers checked by the Rocq of the project of the current buffer.
+Those sharing its server, or a server of another directory of its
+repository, see `coq-eglot-lsp--common-project'.  Not those with a
+server of their own, see `coq-eglot-lsp-own-rocq'."
+  (let ((project (coq-eglot-lsp--common-project (coq-eglot-lsp-project-id))))
     (seq-filter (lambda (buffer)
                   (with-current-buffer buffer
                     (and (bound-and-true-p coq-eglot-mode)
                          (not coq-eglot-lsp-own-rocq)
-                         (equal (coq-eglot-lsp-project-id) project))))
+                         (equal (coq-eglot-lsp--common-project
+                                 (coq-eglot-lsp-project-id))
+                                project))))
                 (buffer-list))))
 
 (defun coq-eglot-servers--started-p (buffer)

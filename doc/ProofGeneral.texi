@@ -5986,8 +5986,10 @@ the one found in the @code{PATH}.
 
 The Rocq is a setting of the project: all the files under the same
 @code{_CoqProject}, or else of the same repository, are checked by the
-same Rocq, which compiles their libraries, and share a server; a file
-without either is a project of its own.  The menu is the one of Proof
+same Rocq, which compiles their libraries; a file without either is a
+project of its own.  The files under the same @code{_CoqProject} share
+a server; in a repository without one, the files of the same
+directory.  The menu is the one of Proof
 General (@pxref{Choosing Rocq}): it lists the
 opam switches, the Rocq of the @code{PATH} and any other executable you
 designate, those without language server inactive.  The choice is
@@ -6142,6 +6144,14 @@ a different one, @kbd{C-c C-x} stops the server.  Without project file,
 the menu entry @samp{Set Load Path for this File}
 (@code{coq-eglot-ask-load-path}) sets it in a file variable; unlike with
 Proof General, it does not ask other options: they go in a project file.
+@item
+@vindex coq-eglot-bind-directory
+Rocq binds its current directory, the server does not: without project
+file nor @code{coq-load-path}, the directory of the script is bound
+(@code{-Q @var{dir} ""}), a message tells it, and the other files of
+the directory can be required, like with Proof General.  Except in
+your home directory: unlike Rocq, the server binds the subdirectories
+too.  @code{coq-eglot-bind-directory} disables it.
 @item
 If @code{coq-use-project-file} is nil, the server runs in the directory
 of the script and reads no project file, unless this directory has one:

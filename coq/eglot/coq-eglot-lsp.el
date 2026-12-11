@@ -91,7 +91,9 @@ Added to those Proof General gives.  For the server, see
   "Names of the server program, tried in this order.")
 
 (defvar coq-eglot-lsp--fixed-rocqs (make-hash-table :test #'equal)
-  "Rocq programs of the first servers of the projects, by project.
+  "Rocq programs of the first servers of the projects, by common project.
+See `coq-eglot-lsp--common-project': the servers of the directories of
+a repository have the Rocq of the first one.
 Absolute file names.  A project is checked by one Rocq for the session:
 the one chosen, common to the backends, see `coq-project-prog', or else
 the one of its first server that started, see `coq-eglot-lsp--fix-rocq'.
@@ -121,14 +123,18 @@ file.  Set by the twins, see `coq-eglot-twin-set-rocq'.")
 (defun coq-eglot-lsp--shared-project (dir)
   "Project of the current Coq buffer, in DIR, shared by its other files.
 Its root directory, the one of the dominating Coq project file
-\(_CoqProject) or else of its repository, see `coq-project-root'.
-Otherwise the file is isolated, it is a project of its own,
-\(coq-eglot-file FILE DIR).  See `coq-eglot-lsp-project'."
-  (let ((root (coq-project-root dir)))
-    (if root
-        (cons 'transient root)
-      (list 'coq-eglot-file (or buffer-file-name (buffer-name))
-            (file-name-as-directory (expand-file-name dir))))))
+\(_CoqProject).  Otherwise, in a repository, see `coq-project-root',
+the files of DIR, (coq-eglot-dir DIR ROOT), ROOT the one of the
+repository: their load path is their own, it may be relative to DIR,
+see `coq-eglot-lsp--bind-directory'.  Otherwise the file is isolated,
+it is a project of its own, (coq-eglot-file FILE DIR).  See
+`coq-eglot-lsp-project'."
+  (let ((dir (file-name-as-directory (expand-file-name dir)))
+        (root (coq-project-root dir)))
+    (cond
+     ((and root (coq-project-file dir)) (cons 'transient root))
+     (root (list 'coq-eglot-dir dir root))
+     (t (list 'coq-eglot-file (or buffer-file-name (buffer-name)) dir)))))
 
 (defun coq-eglot-lsp-project-id ()
   "Project of the current buffer, shared by the other files of the project.
@@ -146,9 +152,10 @@ Where its server starts, see `coq-eglot-lsp-project-id'."
   "The project PROJECT for the code common to the backends.
 PROJECT is one of `coq-eglot-lsp-project-id': the result is the one of
 `coq-project-id' in its buffers."
-  (if (eq (car project) 'coq-eglot-file)
-      (nth 1 project)
-    (project-root project)))
+  (pcase project
+    (`(coq-eglot-file ,file . ,_) file)
+    (`(coq-eglot-dir ,_ ,root) root)
+    (_ (project-root project))))
 
 (defun coq-eglot-lsp-project-name (&optional project)
   "Name of PROJECT in messages, by default the one of the current buffer.
@@ -163,7 +170,8 @@ PROJECT defaults to the one of the current buffer.  Chosen, see
 `coq-eglot-lsp--fixed-rocqs'."
   (let ((project (or project (coq-eglot-lsp-project-id))))
     (or (coq-project-prog (coq-eglot-lsp--common-project project))
-        (gethash project coq-eglot-lsp--fixed-rocqs))))
+        (gethash (coq-eglot-lsp--common-project project)
+                 coq-eglot-lsp--fixed-rocqs))))
 
 (defun coq-eglot-lsp-set-project-rocq (project rocq)
   "Make ROCQ the Rocq program of PROJECT.
@@ -171,7 +179,7 @@ See `coq-eglot-lsp-project-id'.  For this session, for all its buffers
 but those with a server of their own, see `coq-eglot-lsp-own-rocq', and
 for Proof General too, see `coq-set-project-prog'.  Nil forgets the
 choice.  The running server does not change: stop it first."
-  (remhash project coq-eglot-lsp--fixed-rocqs)
+  (remhash (coq-eglot-lsp--common-project project) coq-eglot-lsp--fixed-rocqs)
   (coq-set-project-prog (coq-eglot-lsp--common-project project) rocq))
 
 (defun coq-eglot-lsp-user-rocq ()
@@ -382,7 +390,8 @@ another opam switch, do not change it.  A function of
       (when (and rocq
                  (not (eq (car-safe project) 'coq-eglot-own))
                  (not (coq-eglot-lsp-project-rocq project)))
-        (puthash project rocq coq-eglot-lsp--fixed-rocqs)))))
+        (puthash (coq-eglot-lsp--common-project project) rocq
+                 coq-eglot-lsp--fixed-rocqs)))))
 
 (add-hook 'eglot-connect-hook #'coq-eglot-lsp--fix-rocq)
 
@@ -427,6 +436,36 @@ the comma, and there is no way to escape it."
     (user-error "Directory %s has a comma, which coq-lsp cannot bind \
 (-R DIR,LP): rename it" dir))
   (concat (directory-file-name dir) "," path))
+
+(defcustom coq-eglot-bind-directory t
+  "If non-nil, bind the directory of a file without load path.
+Like Rocq does for its current directory: the other files of the
+directory can be required.  When neither a project file (_CoqProject)
+nor `coq-load-path' gives a load path, see
+`coq-eglot-lsp--bind-directory'.  The server does not do it."
+  :type 'boolean)
+
+(defun coq-eglot-lsp--bind-directory ()
+  "Bind the directory of the current file, if it has no load path.
+If `coq-eglot-bind-directory' is non-nil, and neither a project file
+\(_CoqProject), even with `coq-use-project-file' nil, nor
+`coq-load-path', from customize, a file or directory variable, gives a
+load path.  Set `coq-load-path' to the directory of the file, for the
+server, -Q DIR \"\", and the compilation.  Not for your home directory
+or above: the server binds the subdirectories too, Rocq only its
+current directory.  Run after the variables of the file are set, see
+`hack-local-variables-hook'."
+  (let ((dir (and buffer-file-name
+                  (file-name-directory (expand-file-name buffer-file-name)))))
+    (when (and coq-eglot-bind-directory dir (not coq-load-path)
+               (not (let ((coq-use-project-file t)) (coq-project-file dir)))
+               (not (file-in-directory-p
+                     (expand-file-name (concat (file-remote-p dir) "~/"))
+                     dir)))
+      (setq-local coq-load-path (list dir))
+      (message "Coq: no project file (_CoqProject) nor load path, the \
+other files of %s can be required (-Q %s \"\")"
+               (abbreviate-file-name dir) (abbreviate-file-name dir)))))
 
 (defun coq-eglot-lsp-load-path-args (&optional command)
   "Options -R and -Q of the server, from `coq-load-path'.
@@ -557,11 +596,12 @@ server of its own, see `coq-eglot-lsp-own-rocq'."
 (defun coq-eglot-lsp-project (dir)
   "Return the project of a Coq file in DIR, for `project-find-functions'.
 It is the directory of the dominating Coq project file (_CoqProject),
-or else of its repository, if any, see `coq-project-root'.  The server
-is started there, where it reads the project file, and is shared by
-the files of this directory and its subdirectories.  Otherwise the
-file is isolated: it is a project of its own, with a server of its own
-started in DIR.
+if any.  The server is started there, where it reads the project file,
+and is shared by the files of this directory and its subdirectories.
+Otherwise, in a repository, see `coq-project-root', the server is
+started in DIR and shared by the files of DIR; the Rocq is still the
+one of the repository.  Otherwise the file is isolated: it is a project
+of its own, with a server of its own started in DIR.
 The server reads no project file, unless DIR has one, see
 `coq-eglot-lsp-check-load-path'.  If the buffer has a server of its
 own, see `coq-eglot-lsp-own-rocq', a project of its own too, with the
@@ -582,6 +622,10 @@ same root.  Only in Coq buffers, see `coq-eglot-mode'."
 (cl-defmethod project-root ((project (head coq-eglot-own)))
   "Root of PROJECT, the project of a buffer with a server of its own."
   (project-root (nth 1 project)))
+
+(cl-defmethod project-root ((project (head coq-eglot-dir)))
+  "Root of PROJECT, the files of a directory of a repository: the directory."
+  (nth 1 project))
 
 (cl-defmethod project-root ((project (head coq-eglot-file)))
   "Root of PROJECT, the project of an isolated file: its directory."

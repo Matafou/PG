@@ -64,9 +64,11 @@ libraries loaded by the previous tests."
                    (file-name-directory (coq-eglot-lsp-rocq))))))
 
 (ert-deftest coq-eglot-no-implicit-root-load-path ()
-  "Without project file, the server does not recursively bind its root."
+  "Without project file, the server does not recursively bind its root,
+unless the directory of the file is bound, see `coq-eglot-bind-directory'."
   (skip-unless-server)
   (let* ((dir (file-name-as-directory (make-temp-file "coq-eglot-" t)))
+         (coq-eglot-bind-directory nil)
          (buffer nil))
     (unwind-protect
         (progn
@@ -141,8 +143,8 @@ like the compilation."
 
 (ert-deftest coq-eglot-use-project-file-nil ()
   "Without `coq-use-project-file', the project of a file is its
-repository, or else the file: its server does not run in the directory
-of the dominating project file."
+directory in its repository, or else the file: its server does not run
+in the directory of the dominating project file."
   (skip-unless-server)
   (let* ((coq-use-project-file nil)
          (dir (expand-file-name "lib/" load-path-directory))
@@ -155,11 +157,95 @@ of the dominating project file."
           (progn
             (should (equal (coq-eglot-lsp-project dir)
                            (if repository
-                               (cons 'transient repository)
+                               (list 'coq-eglot-dir dir repository)
                              (list 'coq-eglot-file file dir))))
-            (should (equal (project-root (coq-eglot-lsp-project dir))
-                           (or repository dir))))
+            (should (equal (project-root (coq-eglot-lsp-project dir)) dir)))
         (kill-buffer)))))
+
+(defmacro with-directory (files &rest body)
+  "Run BODY with a temporary directory of FILES, deleted afterwards.
+FILES is a list of (NAME . TEXT).  The directory is bound to `dir'.
+Outside of any repository and project file."
+  (declare (indent 1) (debug t))
+  `(let ((dir (file-name-as-directory
+               (make-temp-file "coq-eglot-dir-" t))))
+     (unwind-protect
+         (progn
+           (pcase-dolist (`(,name . ,text) ,files)
+             (let ((file (expand-file-name name dir)))
+               (make-directory (file-name-directory file) t)
+               (with-temp-file file (insert text))))
+           ,@body)
+       (delete-directory dir t))))
+
+(defun bound-directory (dir file)
+  "`coq-load-path' set by `coq-eglot-lsp--bind-directory' for FILE in DIR.
+And the messages."
+  (let ((messages nil))
+    (with-temp-buffer
+      (setq buffer-file-name (expand-file-name file dir))
+      (setq default-directory dir)
+      (cl-letf (((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (push (apply #'format-message format args) messages))))
+        (coq-eglot-lsp--bind-directory))
+      (setq buffer-file-name nil)
+      (list coq-load-path messages))))
+
+(ert-deftest coq-eglot-bind-directory ()
+  "Without project file nor load path, the directory of the file is
+bound, with a message.  Not with a project file, even unused, nor with
+a load path, nor in the home directory, nor if disabled."
+  (with-directory '(("a.v" . "") ("p/_CoqProject" . "") ("p/b.v" . ""))
+    (pcase-let ((`(,load-path ,messages) (bound-directory dir "a.v")))
+      (should (equal load-path (list dir)))
+      (should (string-match-p "_CoqProject" (car messages))))
+    (let ((dir (expand-file-name "p/" dir)))
+      (should-not (car (bound-directory dir "b.v")))
+      (let ((coq-use-project-file nil))
+        (should-not (car (bound-directory dir "b.v")))))
+    (let ((coq-load-path '(("lib" "Lib"))))
+      (should (equal (car (bound-directory dir "a.v")) '(("lib" "Lib")))))
+    (let ((coq-eglot-bind-directory nil))
+      (should-not (car (bound-directory dir "a.v"))))
+    (let ((process-environment (cons (concat "HOME=" dir)
+                                     process-environment)))
+      (should-not (car (bound-directory dir "a.v"))))))
+
+(ert-deftest coq-eglot-bind-directory-require ()
+  "A file without project file nor load path requires another file of
+its directory, compiled before."
+  (skip-unless-server)
+  (let ((coq-compile-before-require t))
+    (with-directory '(("m.v" . "Definition m := 42.\n")
+                      ("w.v" . "Require Import m.\nCheck m. (* marker check *)\n"))
+      (with-file (expand-file-name "w.v" dir)
+        (should (equal coq-load-path (list dir)))
+        (goto-marker "check")
+        (run #'coq-eglot-goto-point)
+        (should (position-at-marker-p "check"))
+        (should (file-exists-p (expand-file-name "m.vo" dir)))
+        (should (string-match-p "\\`m\\s-+: nat" (buffer-text "*response*")))
+        (coq-eglot-exit)))))
+
+(ert-deftest coq-eglot-repository-directories ()
+  "In a repository without project file, the files of a directory share
+a server, started there; the Rocq is the one of the repository."
+  (skip-unless (executable-find "git"))
+  (with-directory '(("a/x.v" . "") ("b/y.v" . ""))
+    (should (eq 0 (call-process "git" nil nil nil "init" "-q" dir)))
+    (let ((projects
+           (mapcar (lambda (sub)
+                     (with-temp-buffer
+                       (setq default-directory (expand-file-name sub dir))
+                       (coq-eglot-lsp-project-id)))
+                   '("a/" "b/"))))
+      (should (equal projects
+                     (list (list 'coq-eglot-dir (expand-file-name "a/" dir) dir)
+                           (list 'coq-eglot-dir (expand-file-name "b/" dir) dir))))
+      (should (equal (project-root (car projects)) (expand-file-name "a/" dir)))
+      (should (equal (mapcar #'coq-eglot-lsp--common-project projects)
+                     (list dir dir))))))
 
 (ert-deftest coq-eglot-compile-vo-no-locks ()
   "The compilation produces .vo files and locks nothing, whatever the
