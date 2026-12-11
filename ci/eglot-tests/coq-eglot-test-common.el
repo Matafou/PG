@@ -25,7 +25,7 @@
 (require 'coq-eglot-twin)
 
 ;; The server given by COQ_LSP: the Rocq next to it, set like a user
-;; would, see `coq-eglot-lsp-user-rocq'.
+;; would, see `coq-prog-of-project'.
 (when (getenv "COQ_LSP")
   (let ((bin (file-name-directory (expand-file-name (getenv "COQ_LSP")))))
     (setq coq-prog-name

@@ -1482,7 +1482,6 @@ the tests, whose Rocq is fixed by their first server."
             (with-temp-buffer
               (should (equal (coq-eglot-lsp-rocq) found))
               (setq-local coq-prog-name user)
-              (should (equal (coq-eglot-lsp-user-rocq) user))
               (should (equal (coq-eglot-lsp-rocq) user)))
             (with-temp-buffer
               (should (equal (coq-eglot-lsp-rocq) found))

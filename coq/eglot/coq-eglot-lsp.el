@@ -90,18 +90,6 @@ Added to those Proof General gives.  For the server, see
 (defconst coq-eglot-lsp--program-names '("rocq-lsp" "coq-lsp")
   "Names of the server program, tried in this order.")
 
-(defvar coq-eglot-lsp--fixed-rocqs (make-hash-table :test #'equal)
-  "Rocq programs of the first servers of the projects, by common project.
-See `coq-eglot-lsp--common-project': the servers of the directories of
-a repository have the Rocq of the first one.
-Absolute file names.  A project is checked by one Rocq for the session:
-the one chosen, common to the backends, see `coq-project-prog', or else
-the one of its first server that started, see `coq-eglot-lsp--fix-rocq'.
-Until then, its Rocq is the one of `coq-prog-name' or of `exec-path',
-which may still change, like with an opam switch.  They take precedence
-over `coq-prog-name', even when set by a .dir-locals.el file.  See
-`coq-eglot-lsp-project-rocq'.")
-
 (defvar coq-eglot-lsp--starting (make-hash-table :test #'equal)
   "Rocq programs of the servers starting, by project.
 See `coq-eglot-lsp--fix-rocq'.")
@@ -165,13 +153,13 @@ Its root directory, or the file if it is isolated."
 
 (defun coq-eglot-lsp-project-rocq (&optional project)
   "Rocq program of PROJECT for the session, or nil.
-PROJECT defaults to the one of the current buffer.  Chosen, see
-`coq-project-prog', or else fixed by its first server, see
-`coq-eglot-lsp--fixed-rocqs'."
-  (let ((project (or project (coq-eglot-lsp-project-id))))
-    (or (coq-project-prog (coq-eglot-lsp--common-project project))
-        (gethash (coq-eglot-lsp--common-project project)
-                 coq-eglot-lsp--fixed-rocqs))))
+PROJECT defaults to the one of the current buffer.  The one chosen, see
+`coq-project-prog', or else the one of its first server, which fixes
+it, see `coq-eglot-lsp--fix-rocq'.  Until then, the Rocq of the project
+is the one of `coq-prog-name' or of `exec-path', which may still change,
+like with an opam switch."
+  (coq-project-prog (coq-eglot-lsp--common-project
+                     (or project (coq-eglot-lsp-project-id)))))
 
 (defun coq-eglot-lsp-set-project-rocq (project rocq)
   "Make ROCQ the Rocq program of PROJECT.
@@ -179,26 +167,18 @@ See `coq-eglot-lsp-project-id'.  For this session, for all its buffers
 but those with a server of their own, see `coq-eglot-lsp-own-rocq', and
 for Proof General too, see `coq-set-project-prog'.  Nil forgets the
 choice.  The running server does not change: stop it first."
-  (remhash (coq-eglot-lsp--common-project project) coq-eglot-lsp--fixed-rocqs)
   (coq-set-project-prog (coq-eglot-lsp--common-project project) rocq))
-
-(defun coq-eglot-lsp-user-rocq ()
-  "The Rocq program set by the user, `coq-prog-name', or nil.
-Nil if the user did not set it: then the Rocq is found in `exec-path'."
-  coq-prog-name)
 
 (defun coq-eglot-lsp-default-rocq ()
   "Rocq program of the project of the current buffer, an absolute file name.
-The one of the project for the session, or the one set by the user, see
-`coq-eglot-lsp-user-rocq', or the one found in `exec-path', see
-`coq-autodetect-progname'.  It ignores `coq-eglot-lsp-own-rocq'.
-Signal a user error if not found."
-  (let ((rocq (or (coq-eglot-lsp-project-rocq)
-                  (coq-eglot-lsp-user-rocq)
-                  (coq-autodetect-progname))))
-    (or (coq-prog-executable-find rocq)
-        (user-error "Coq: Rocq program %s not found, see `coq-prog-name'"
-                    rocq))))
+The one of the project for the session, or else of `coq-prog-name', or
+else the one found in `exec-path', like for Proof General, see
+`coq-prog-of-project'.  It ignores `coq-eglot-lsp-own-rocq'.  Signal a
+user error if not found."
+  (or (coq-prog-of-project)
+      (user-error "Coq: Rocq program %s not found, see `coq-prog-name'"
+                  (or (coq-project-prog) coq-prog-name
+                      (coq-autodetect-progname)))))
 
 (defun coq-eglot-lsp-rocq ()
   "Rocq program of the current buffer, an absolute file name.
@@ -381,8 +361,12 @@ See `coq-eglot-strong-interrupt'."
 (defun coq-eglot-lsp--fix-rocq (server)
   "Fix the Rocq of the project of SERVER for the session, if not yet.
 To the one of SERVER, which started: later changes of `exec-path', like
-another opam switch, do not change it.  A function of
-`eglot-connect-hook'.  See `coq-eglot-lsp--fixed-rocqs'."
+another opam switch, do not change it: several Rocq can check several
+projects at the same time.  As if chosen, common to the backends, see
+`coq-set-project-prog'; it takes precedence over `coq-prog-name', even
+when set by a .dir-locals.el file.  The servers of the directories of a
+repository have the Rocq of the first one, see
+`coq-eglot-lsp--common-project'.  A function of `eglot-connect-hook'."
   (when (cl-typep server 'coq-eglot-lsp-server)
     (let* ((project (eglot--project server))
            (rocq (gethash project coq-eglot-lsp--starting)))
@@ -390,8 +374,7 @@ another opam switch, do not change it.  A function of
       (when (and rocq
                  (not (eq (car-safe project) 'coq-eglot-own))
                  (not (coq-eglot-lsp-project-rocq project)))
-        (puthash (coq-eglot-lsp--common-project project) rocq
-                 coq-eglot-lsp--fixed-rocqs)))))
+        (coq-eglot-lsp-set-project-rocq project rocq)))))
 
 (add-hook 'eglot-connect-hook #'coq-eglot-lsp--fix-rocq)
 
