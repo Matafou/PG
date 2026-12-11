@@ -516,6 +516,21 @@ The text of a.v is the one of eglot_slow.v.  Bound to `this' and `twin'."
     (with-current-buffer twin
       (should (rocq-save-item-active-p)))))
 
+(ert-deftest coq-eglot-servers-save-command ()
+  "`coq-eglot-save-rocq' saves the Rocq of the project in its personal
+file, not between twins."
+  (with-project-twins nil
+    (let ((file (expand-file-name ".dir-locals-2.el" dir))
+          (rocq (coq-eglot-lsp-rocq)))
+      (should-error (coq-eglot-save-rocq) :type 'user-error)
+      (with-current-buffer twin
+        (should-error (coq-eglot-save-rocq) :type 'user-error))
+      (should-not (file-exists-p file))
+      (coq-eglot-twin-unpair)
+      (coq-eglot-save-rocq)
+      (should (equal (coq-prog--read-settings file)
+                     `((coq-mode (coq-prog-name . ,rocq))))))))
+
 (defun twin-server (buffer)
   "The server of BUFFER, connected, or nil after 10 seconds."
   (with-current-buffer buffer

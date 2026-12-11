@@ -162,6 +162,25 @@ See `coq-eglot-set-rocq'."
                    ", instead of its .dir-locals.el for this session"
                  "")))))
 
+;;; Saving
+
+(defconst coq-eglot-servers--twins-no-save
+  "Not between twins: which Rocq is the one of the project?"
+  "Why the Rocq of a pair of twins is not saved for the project.
+Neither twin is known to be the reference or the trial.")
+
+(defun coq-eglot-save-rocq ()
+  "Save the Rocq of the project of the script buffer for the next sessions.
+In the personal file .dir-locals-2.el of the project, not to be
+versioned, see `coq-prog-save'; like the item Save for the Project
+\(personal) of the menu Rocq Version.  Not between twins, see
+`coq-eglot-twin-pair'."
+  (interactive)
+  (with-current-buffer (coq-eglot-script-buffer)
+    (when (buffer-live-p coq-eglot--twin)
+      (user-error "Coq: Rocq not saved.  %s" coq-eglot-servers--twins-no-save))
+    (coq-prog-save (coq-eglot-lsp-rocq))))
+
 ;;; Menus
 
 (defun coq-eglot-servers-menu-items (current action)
@@ -174,8 +193,7 @@ project: neither twin is known to be the reference or the trial."
                        #'coq-eglot-servers--server-note
                        #'coq-eglot-servers-check
                        (and (buffer-live-p coq-eglot--twin)
-                            "Not between twins: which Rocq is the one \
-of the project?")))
+                            coq-eglot-servers--twins-no-save)))
 
 (defun coq-eglot-servers-menu (_items)
   "Submenu choosing the Rocq of the project of the script buffer.

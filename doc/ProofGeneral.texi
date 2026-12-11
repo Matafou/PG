@@ -5963,6 +5963,8 @@ opam pin add coq-lsp "git+https://github.com/rocq-community/rocq-lsp.git#v9.2"
 @vindex coq-eglot-server-args
 @vindex coq-eglot-server-program
 @vindex proof-prog-name-ask
+@findex coq-eglot-set-rocq
+@findex coq-eglot-save-rocq
 
 Like with the Proof General backend, an installation of Rocq is
 designated by its program @code{rocq} (or @code{coqtop}), and the
@@ -5971,7 +5973,8 @@ next to the file a link @code{rocq} points to, or else the one found in
 the @code{PATH} if installed with the same version of Rocq.  The Rocq of a file is, in this order:
 @enumerate
 @item
-the one chosen in the menu @samp{Coq > Rocq Version}, for the session;
+the one chosen in the menu @samp{Coq > Rocq Version} (command
+@code{coq-eglot-set-rocq}), for the session;
 @item
 @code{coq-prog-name}, if non-nil (with customize, @code{setq}, or a
 file or directory variable);
@@ -5992,7 +5995,8 @@ common to both backends: the Rocq chosen for a project with one of them
 is the Rocq of the project with the other one too.  Choosing another
 Rocq restarts the server of the project, after confirmation if some
 files go back to their beginning; a @file{.dir-locals.el} file is never
-written.  @samp{Save for the Project (personal)} keeps it for the next
+written.  @samp{Save for the Project (personal)} (command
+@code{coq-eglot-save-rocq}) keeps it for the next
 sessions in @file{.dir-locals-2.el}, like with Proof General, but not
 between twins (@code{coq-eglot-twin-pair}): which one is the Rocq of
 the project?  Unless chosen
