@@ -281,6 +281,8 @@ Compact contexts are a presentation option, not a command sent to Rocq.")
     ["Exit Server" coq-eglot-exit]
     ("Rocq Version" :filter coq-eglot-servers-menu
      :help "The Rocq checking the files of the project, for this session")
+    ["Set Load Path for this File" coq-eglot-ask-load-path
+     :help "Load path in file variables, unless a project file gives it"]
     "---"
     ("Two Rocq"
      ["Pair With..." coq-eglot-twin-pair
