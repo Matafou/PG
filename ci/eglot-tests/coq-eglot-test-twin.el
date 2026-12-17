@@ -184,6 +184,50 @@ _CoqProject, eglot_test.v is in another project."
             (kill-buffer twin))
           (delete-other-windows))))))
 
+(ert-deftest coq-eglot-twin-isolated-other-rocq ()
+  "Twins of a directory without project file nor repository, checked by
+two Rocqs: each file is a project of its own, with its server."
+  (skip-unless (executable-find "opam"))
+  (skip-unless-server)
+  (let* ((dir (file-name-as-directory
+               (make-temp-file "coq-eglot-isolated-twins-" t)))
+         (files (mapcar (lambda (name)
+                          (let ((file (expand-file-name name dir)))
+                            (with-temp-file file
+                              (insert "Definition x := 0.\n"))
+                            file))
+                        '("a.v" "b.v")))
+         (buffers (mapcar #'find-file-noselect files))
+         (twin (nth 1 buffers)))
+    (unwind-protect
+        (with-current-buffer (car buffers)
+          (let ((rocq (other-rocq))
+                (program (coq-prog-file
+                          (car (coq-eglot-lsp-server-command)))))
+            (skip-unless rocq)
+            (coq-eglot-twin-pair twin)
+            (coq-eglot-twin-set-rocq rocq)
+            (with-current-buffer twin
+              (should (equal (coq-eglot-lsp-project-rocq) rocq))
+              (should (wait-until #'coq-eglot-lsp-current-server 10))
+              (should (equal (server-program) (server-of rocq)))
+              (run #'coq-eglot-process-buffer))
+            (should (wait-until #'coq-eglot-lsp-current-server 10))
+            (should (equal (server-program) program))
+            (should-not (eq (eglot-current-server)
+                            (with-current-buffer twin
+                              (eglot-current-server))))
+            (coq-eglot-twin-unpair)))
+      (with-current-buffer twin
+        (coq-eglot-lsp-set-project-rocq (coq-eglot-lsp-project-id) nil))
+      (dolist (buffer buffers)
+        (with-current-buffer buffer
+          (coq-eglot-lsp-shutdown)
+          (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (delete-directory dir t)
+      (delete-other-windows))))
+
 (ert-deftest coq-eglot-ensure-server-prefix ()
   "With a prefix argument, the server started is a Coq server: Eglot
 ignores the class of the contact then."
