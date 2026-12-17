@@ -6169,10 +6169,7 @@ instead of replacing it.  Only the @code{-R} and @code{-Q} entries are
 given, and only the arguments @code{-arg} of the project file reach
 Coq.  The server is shared by the files of a project, with the load
 path of the file that started it: a warning tells when another file has
-a different one, @kbd{C-c C-x} stops the server.  Without project file,
-the menu entry @samp{Set Load Path for this File}
-(@code{coq-eglot-ask-load-path}) sets it in a file variable; unlike with
-Proof General, it does not ask other options: they go in a project file.
+a different one, @kbd{C-c C-x} stops the server.
 @item
 @vindex coq-eglot-bind-directory
 Rocq binds its current directory, the server does not: without project

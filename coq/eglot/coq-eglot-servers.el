@@ -185,38 +185,6 @@ versioned, see `coq-prog-save'; like the item Save for the Project
       (user-error "Coq: Rocq not saved.  %s" coq-eglot-servers--twins-no-save))
     (coq-prog-save (coq-eglot-lsp-rocq))))
 
-;;; Load path of a file
-
-(defun coq-eglot-ask-load-path ()
-  "Ask the load path of the script file, set it as a file variable.
-The directories of `coq-load-path', in the local variables list at the
-end of the file, for this file only.  The server gets only them, as -R
-and -Q: the other options of Rocq go in a project file (_CoqProject),
-with -arg.  Not for a file with a project file, which gives the options
-of its files: offer to open it instead.  The server reads the load path
-when it starts, see `coq-eglot-lsp--contact'.  The Proof General
-backend also asks the other options, see `coq-ask-insert-coq-args'."
-  (interactive)
-  (with-current-buffer (coq-eglot-script-buffer)
-    (let ((project-file (coq-project-file)))
-      (if project-file
-          (when (y-or-n-p (format "Coq: the options of Rocq are those of \
-%s, open it? "
-                                  (abbreviate-file-name project-file)))
-            (find-file project-file))
-        (let ((loadpath (coq-ask-load-path
-                         (local-vars-list-get-safe 'coq-load-path))))
-          (if loadpath
-              (add-file-local-variable 'coq-load-path loadpath)
-            (delete-file-local-variable 'coq-load-path))
-          (setq-local coq-load-path loadpath)
-          (message "Coq: options other than -R and -Q go in a project \
-file (_CoqProject), with -arg%s"
-                   (if (coq-eglot-lsp-current-server)
-                       ".  C-c C-x stops the server, the next command \
-starts it with this load path"
-                     "")))))))
-
 ;;; Menus
 
 (defun coq-eglot-servers-menu-items (current action)

@@ -531,63 +531,6 @@ file, not between twins."
       (should (equal (coq-prog--read-settings file)
                      `((coq-mode (coq-prog-name . ,rocq))))))))
 
-(defmacro with-load-path-file (project-file &rest body)
-  "Run BODY in a Coq script buffer of a temporary directory, then delete it.
-With a _CoqProject if PROJECT-FILE is non-nil.  Not visiting a file: no
-server.  Bound to `messages', the messages so far."
-  (declare (indent 1) (debug t))
-  `(let ((dir (file-name-as-directory (make-temp-file "coq-eglot-lp-" t)))
-         (messages nil))
-     (unwind-protect
-         (progn
-           (when ,project-file
-             (with-temp-file (expand-file-name "_CoqProject" dir)
-               (insert "-R . Proj\n")))
-           (with-temp-buffer
-             (setq default-directory dir)
-             (insert "Definition a := 0.\n")
-             (setq-local coq-eglot-mode t)
-             (setq-local comment-start "(* ")
-             (setq-local comment-end " *)")
-             (cl-letf (((symbol-function 'message)
-                        (lambda (format &rest args)
-                          (push (apply #'format-message format args)
-                                messages))))
-               ,@body)))
-       (delete-directory dir t))))
-
-(ert-deftest coq-eglot-servers-ask-load-path ()
-  "`coq-eglot-ask-load-path' writes the load path in a file variable,
-asks no other option, and reminds where they go.  Emptied, it is
-removed."
-  (with-load-path-file nil
-    (let ((asked nil))
-      (cl-letf (((symbol-function 'coq-ask-load-path)
-                 (lambda (&optional old) (push old asked) '(("lib" "Bar"))))
-                ((symbol-function 'read-string)
-                 (lambda (&rest _) (error "Asked"))))
-        (coq-eglot-ask-load-path))
-      (should (equal asked '(nil)))
-      (should (equal coq-load-path '(("lib" "Bar"))))
-      (should (string-match-p "coq-load-path: ((\"lib\" \"Bar\"))"
-                              (buffer-string)))
-      (should-not (string-match-p "coq-prog-args" (buffer-string)))
-      (should (string-match-p "_CoqProject" (car messages)))
-      (cl-letf (((symbol-function 'coq-ask-load-path) #'ignore))
-        (coq-eglot-ask-load-path))
-      (should-not coq-load-path)
-      (should-not (string-match-p "coq-load-path" (buffer-string))))))
-
-(ert-deftest coq-eglot-servers-ask-load-path-project-file ()
-  "`coq-eglot-ask-load-path' asks nothing for a file with a project file."
-  (with-load-path-file t
-    (let ((text (buffer-string)))
-      (cl-letf (((symbol-function 'coq-ask-load-path)
-                 (lambda (&rest _) (error "Asked")))
-                ((symbol-function 'y-or-n-p) #'ignore))
-        (coq-eglot-ask-load-path))
-      (should (equal (buffer-string) text)))))
-
 (defun twin-server (buffer)
   "The server of BUFFER, connected, or nil after 10 seconds."
   (with-current-buffer buffer
