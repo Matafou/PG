@@ -247,6 +247,64 @@ a server, started there; the Rocq is the one of the repository."
       (should (equal (mapcar #'coq-eglot-lsp--common-project projects)
                      (list dir dir))))))
 
+(ert-deftest coq-eglot-bind-directory-suggests-project-file ()
+  "In a repository, the message of the bound directory suggests creating
+a project file at the root of the repository."
+  (skip-unless (executable-find "git"))
+  (with-directory '(("a/x.v" . ""))
+    (let ((sub (expand-file-name "a/" dir)))
+      (should-not (string-match-p "coq-create-project-file"
+                                  (car (nth 1 (bound-directory sub "x.v")))))
+      (should (eq 0 (call-process "git" nil nil nil "init" "-q" dir)))
+      (let ((message (car (nth 1 (bound-directory sub "x.v")))))
+        (should (string-match-p "coq-create-project-file" message))
+        (should (string-match-p (regexp-quote (abbreviate-file-name dir))
+                                message))))))
+
+(ert-deftest coq-eglot-project-file-created ()
+  "A project file created in a repository replaces the bound directory:
+the server of the directory stops, the next command starts the one of
+the project, at its root, with the load path of the project file."
+  (skip-unless (executable-find "git"))
+  (with-directory '(("a/x.v" . "Definition x := 1. (* marker def *)\n"))
+    (should (eq 0 (call-process "git" nil nil nil "init" "-q" dir)))
+    (with-file (expand-file-name "a/x.v" dir)
+      (should (equal coq-load-path (list (expand-file-name "a/" dir))))
+      (goto-marker "def")
+      (run #'coq-eglot-goto-point)
+      (should (position-at-marker-p "def"))
+      (should (equal (project-root
+                      (eglot--project (coq-eglot-lsp-current-server)))
+                     (expand-file-name "a/" dir)))
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "Foo")))
+        (coq-create-project-file))
+      (should (file-exists-p (expand-file-name "_CoqProject" dir)))
+      (should (equal coq-load-path
+                     (list (list 'rec (directory-file-name dir) "Foo"))))
+      (should-not (coq-eglot-lsp-current-server))
+      (should (= (coq-eglot-position) (point-min)))
+      (goto-marker "def")
+      (run #'coq-eglot-goto-point)
+      (should (position-at-marker-p "def"))
+      (should (equal (project-root
+                      (eglot--project (coq-eglot-lsp-current-server)))
+                     dir))
+      (coq-eglot-exit))))
+
+(ert-deftest coq-eglot-refused-compiled-file ()
+  "An error of Rocq refusing a compiled file suggests cleaning."
+  (with-test-file
+    (let ((said nil))
+      (cl-letf (((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (setq said (apply #'format-message format args)))))
+        (coq-eglot--show-error "The file /tmp/a.vo contains library a \
+and not library Foo.a.")
+        (should (string-match-p "coq-clean-compiled-files" said))
+        (setq said nil)
+        (coq-eglot--show-error "The reference foo was not found.")
+        (should-not said)))))
+
 (ert-deftest coq-eglot-compile-vo-no-locks ()
   "The compilation produces .vo files and locks nothing, whatever the
 options of Proof General, set again globally before each compilation:

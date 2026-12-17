@@ -428,6 +428,11 @@ nor `coq-load-path' gives a load path, see
 `coq-eglot-lsp--bind-directory'.  The server does not do it."
   :type 'boolean)
 
+(defvar-local coq-eglot-lsp--bound-directory nil
+  "Non-nil if `coq-load-path' is the directory of the file.
+Set by `coq-eglot-lsp--bind-directory', see
+`coq-eglot-lsp-unbind-directory'.")
+
 (defun coq-eglot-lsp--bind-directory ()
   "Bind the directory of the current file, if it has no load path.
 If `coq-eglot-bind-directory' is non-nil, and neither a project file
@@ -446,9 +451,23 @@ current directory.  Run after the variables of the file are set, see
                      (expand-file-name (concat (file-remote-p dir) "~/"))
                      dir)))
       (setq-local coq-load-path (list dir))
-      (message "Coq: no project file (_CoqProject) nor load path, the \
-other files of %s can be required (-Q %s \"\")"
-               (abbreviate-file-name dir) (abbreviate-file-name dir)))))
+      (setq coq-eglot-lsp--bound-directory t)
+      (let ((root (coq-project-root dir)))
+        (message "Coq: no project file (_CoqProject) nor load path, the \
+other files of %s can be required (-Q %s \"\")%s"
+                 (abbreviate-file-name dir) (abbreviate-file-name dir)
+                 (if root
+                     (format "; M-x coq-create-project-file creates one in %s"
+                             (abbreviate-file-name root))
+                   ""))))))
+
+(defun coq-eglot-lsp-unbind-directory ()
+  "Forget the directory bound by `coq-eglot-lsp--bind-directory', if any.
+Then set the variables of the file again, reading its project file."
+  (when coq-eglot-lsp--bound-directory
+    (kill-local-variable 'coq-load-path)
+    (setq coq-eglot-lsp--bound-directory nil))
+  (hack-local-variables))
 
 (defun coq-eglot-lsp-load-path-args (&optional command)
   "Options -R and -Q of the server, from `coq-load-path'.

@@ -1167,7 +1167,9 @@ comes from scripting at the proof position."
   (coq-eglot--show-response
    (concat (propertize "Error:" 'font-lock-face 'coq-error-header-face)
            " " text)
-   scripted))
+   scripted)
+  ;; a library compiled by another Rocq, or with another logical name
+  (coq-compile-suggest-cleaning text))
 
 (defun coq-eglot--goals-at-position (&optional ask goals-only)
   "Display the goals and messages at the proof position, without waiting.
@@ -2216,6 +2218,29 @@ Their proof positions go back to the beginning, like with
                 (coq-eglot--show-goals nil)
                 (coq-eglot--show-response ""))
               (run-hooks 'coq-eglot-server-changed-hook))))))))
+
+(defun coq-eglot-project-file-created (file)
+  "Use the project FILE, just created, in the Eglot buffers under it.
+Forget the directory they bound, see `coq-eglot-lsp--bind-directory',
+and read FILE.  Stop their servers, started without FILE, like
+`coq-eglot-exit': their next commands start the server of the project.
+For `coq-project-file-created-hook'."
+  (let ((root (file-name-directory file))
+        (servers nil))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (and coq-eglot-mode buffer-file-name
+                   (file-in-directory-p buffer-file-name root))
+          (coq-eglot-lsp-unbind-directory)
+          (let* ((server (coq-eglot-lsp-current-server))
+                 (known (assq server servers)))
+            (cond ((null server))
+                  (known (push buffer (cdr known)))
+                  (t (push (list server buffer) servers)))))))
+    (dolist (server servers)
+      (coq-eglot-stop-server-of-buffers (cdr server) #'ignore))))
+
+(add-hook 'coq-project-file-created-hook #'coq-eglot-project-file-created)
 
 (defun coq-eglot-retarget-proof-position (target)
   "Make TARGET the destination of the current script buffer.

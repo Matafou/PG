@@ -6177,7 +6177,11 @@ file nor @code{coq-load-path}, the directory of the script is bound
 (@code{-Q @var{dir} ""}), a message tells it, and the other files of
 the directory can be required, like with Proof General.  Except in
 your home directory: unlike Rocq, the server binds the subdirectories
-too.  @code{coq-eglot-bind-directory} disables it.
+too.  @code{coq-eglot-bind-directory} disables it.  In a repository,
+the message suggests @code{coq-create-project-file}
+(@pxref{Using the Coq project file}): once the project file is created,
+the scripts under it use it, their servers stop and their next command
+starts the server of the project.
 @item
 If @code{coq-use-project-file} is nil, the server runs in the directory
 of the script and reads no project file, unless this directory has one:
