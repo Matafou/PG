@@ -305,6 +305,77 @@ and not library Foo.a.")
         (coq-eglot--show-error "The reference foo was not found.")
         (should-not said)))))
 
+;;; Environment of the buffer
+
+(defun wrap-programs (bin real log)
+  "Put in BIN scripts for the programs of Rocq in REAL that log and run them.
+Each appends a line \"NAME env=$COQ_TEST_ENV args=ARGS\" to LOG, then
+runs the program NAME of the directory REAL."
+  (dolist (name '("rocq" "coqtop" "coqc" "coqdep" "coq-lsp" "rocq-lsp"
+                  "ocamlc"))
+    (let ((program (expand-file-name name real)))
+      (when (file-executable-p program)
+        (let ((file (expand-file-name name bin)))
+          (with-temp-file file
+            (insert (format "#!/bin/sh\necho \"%s env=$COQ_TEST_ENV \
+args=$*\" >> '%s'\nexec '%s' \"$@\"\n"
+                            name log program)))
+          (set-file-modes file #o755))))))
+
+(ert-deftest coq-eglot-buffer-environment ()
+  "The server and the compilation run with the `exec-path' and
+`process-environment' of the buffer, set buffer locally after its major
+mode, like envrc does: Eglot connects after the command that opened the
+file, from its buffer."
+  (skip-unless-server)
+  (let ((real (file-name-directory
+               (file-truename (car (coq-eglot-lsp-server-command))))))
+    (with-directory '(("_CoqProject" . "-R . P\n")
+                      ("a.v" . "Definition x := 0.\n")
+                      ("b.v" . "Require Import P.a.\nCheck x. (* marker end *)\n"))
+      (let* ((bin (expand-file-name "bin/" dir))
+             (log (expand-file-name "log" dir))
+             (envrc (lambda ()
+                      (when (and buffer-file-name
+                                 (file-in-directory-p buffer-file-name dir))
+                        (setq-local exec-path
+                                    (cons bin (default-value 'exec-path)))
+                        (setq-local process-environment
+                                    (cons "COQ_TEST_ENV=a"
+                                          (default-value
+                                           'process-environment))))))
+             (coq-compile-before-require t))
+        (make-directory bin)
+        (wrap-programs bin real log)
+        (should-not (member bin exec-path))
+        (add-hook 'after-change-major-mode-hook envrc)
+        (unwind-protect
+            (without-user-rocq
+              (with-file (expand-file-name "b.v" dir)
+                (should (equal (car exec-path) bin))
+                (goto-marker "end")
+                (run #'coq-eglot-goto-point)
+                (should (position-at-marker-p "end"))
+                (should (string-prefix-p
+                         bin (car (process-command
+                                   (jsonrpc--process
+                                    (coq-eglot-lsp-current-server))))))
+                (coq-eglot-exit)))
+          (remove-hook 'after-change-major-mode-hook envrc))
+        (should (file-exists-p (expand-file-name "a.vo" dir)))
+        (let ((lines (with-temp-buffer
+                       (insert-file-contents log)
+                       (split-string (buffer-string) "\n" t))))
+          ;; the server ran, the compilation of a.v too
+          (should (seq-find (lambda (line)
+                              (and (string-match-p "lsp env=" line)
+                                   (not (string-match-p "--version" line))))
+                            lines))
+          (should (seq-find (lambda (line) (string-match-p "/a\\.v" line))
+                            lines))
+          (dolist (line lines)
+            (should (string-match-p " env=a " line))))))))
+
 (ert-deftest coq-eglot-compile-vo-no-locks ()
   "The compilation produces .vo files and locks nothing, whatever the
 options of Proof General, set again globally before each compilation:
